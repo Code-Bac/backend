@@ -161,10 +161,10 @@
   - [x] Configure check constraint on `HINTS.hint_number` (`hint_number IN (1, 2)`)
 - [x] Configure Global Soft-Delete Query Filters on all `ISoftDeletable` entities (`!e.IsDeleted`)
 - [x] Set up Neon PostgreSQL connection string with `SslMode=Require;TrustServerCertificate=true;` in `appsettings.json`
-- [ ] Create and execute initial EF Core migration:
-  - [ ] `dotnet ef migrations add Initial_37_Domain_Tables --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi`
-  - [ ] `dotnet ef database update --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi`
-- [ ] Verify that all 37 tables and custom enums exist in Neon PostgreSQL console
+- [x] Create and execute initial EF Core migration:
+  - [x] `dotnet ef migrations add Initial_37_Domain_Tables --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi`
+  - [x] `dotnet ef database update --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi`
+- [x] Verify that all 37 tables and custom enums exist in Neon PostgreSQL console
 
 ---
 
