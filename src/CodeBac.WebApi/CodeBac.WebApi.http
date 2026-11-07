@@ -1,0 +1,6 @@
+@CodeBac.WebApi_HostAddress = http://localhost:5118
+
+GET {{CodeBac.WebApi_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

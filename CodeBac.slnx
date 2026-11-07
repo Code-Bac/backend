@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CodeBac.Application/CodeBac.Application.csproj" />
+    <Project Path="src/CodeBac.Domain/CodeBac.Domain.csproj" />
+    <Project Path="src/CodeBac.Infrastructure/CodeBac.Infrastructure.csproj" />
+    <Project Path="src/CodeBac.WebApi/CodeBac.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CodeBac.Domain.Tests/CodeBac.Domain.Tests.csproj" />
+    <Project Path="tests/CodeBac.IntegrationTests/CodeBac.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
