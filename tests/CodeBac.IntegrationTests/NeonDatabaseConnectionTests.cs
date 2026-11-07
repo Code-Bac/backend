@@ -4,15 +4,19 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace CodeBac.IntegrationTests;
 
 public class NeonDatabaseConnectionTests
 {
+    private readonly ITestOutputHelper _output;
     private readonly string _connectionString;
 
-    public NeonDatabaseConnectionTests()
+    public NeonDatabaseConnectionTests(ITestOutputHelper output)
     {
+        _output = output;
+
         var dir = AppContext.BaseDirectory;
         while (!string.IsNullOrEmpty(dir) && !File.Exists(Path.Combine(dir, "src", "CodeBac.WebApi", "appsettings.json")))
         {
@@ -51,12 +55,18 @@ public class NeonDatabaseConnectionTests
 
         await using (var cmd = connection.CreateCommand())
         {
-            cmd.CommandText = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public';";
+            cmd.CommandText = "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name;";
             await using var reader = await cmd.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
                 tableNames.Add(reader.GetString(0));
             }
+        }
+
+        _output.WriteLine($"Total public tables found in Neon: {tableNames.Count}");
+        foreach (var t in tableNames)
+        {
+            _output.WriteLine($"  - {t}");
         }
 
         // Verify key tables exist
