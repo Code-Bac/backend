@@ -28,3 +28,4 @@ public class ParentRegisterValidator : AbstractValidator<ParentRegisterDto>
             .Length(8).WithMessage("Linking code must be exactly 8 characters.");
     }
 }
+

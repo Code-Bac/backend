@@ -15,3 +15,4 @@ public class LoginValidator : AbstractValidator<LoginDto>
             .NotEmpty().WithMessage("Password is required.");
     }
 }
+
