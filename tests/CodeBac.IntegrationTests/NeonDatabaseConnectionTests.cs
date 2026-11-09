@@ -31,8 +31,9 @@ public class NeonDatabaseConnectionTests
             .AddJsonFile("appsettings.json", optional: false)
             .Build();
 
-        _connectionString = config.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("DefaultConnection not found in appsettings.json");
+        _connectionString = config.GetConnectionString("Neon")
+            ?? config.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("Neon connection not found in appsettings.json");
     }
 
     [Fact]

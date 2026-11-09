@@ -1,9 +1,56 @@
-@CodeBac.WebApi_HostAddress = http://localhost:5118
+@HostAddress = http://localhost:5118
 
 ### 1. Health Check
-GET {{CodeBac.WebApi_HostAddress}}/api/v1/health
+GET {{HostAddress}}/api/v1/health
 Accept: application/json
 
-### 2. Swagger JSON
-GET {{CodeBac.WebApi_HostAddress}}/swagger/v1/swagger.json
-Accept: application/json
+### 2. Register Student
+# Sends confirmation link to console log
+POST {{HostAddress}}/api/v1/auth/register/student
+Content-Type: application/json
+
+{
+  "fullName": "Ahmed Hassan",
+  "email": "ahmed.student@example.com",
+  "password": "Password123!",
+  "gender": "male"
+}
+
+### 3. Confirm Email (Copy userId and token from terminal console log)
+# Example: GET {{HostAddress}}/api/v1/auth/confirm-email?userId=<ID>&token=<TOKEN>
+
+### 4. Login (Requires confirmed email)
+POST {{HostAddress}}/api/v1/auth/login
+Content-Type: application/json
+
+{
+  "email": "ahmed.student@example.com",
+  "password": "Password123!"
+}
+
+### 5. Refresh Token (Uses HttpOnly cookie from login)
+POST {{HostAddress}}/api/v1/auth/refresh
+Content-Type: application/json
+
+### 6. Register Parent (Needs linkingCode from PARENT_LINKING_CODES table)
+POST {{HostAddress}}/api/v1/auth/register/parent
+Content-Type: application/json
+
+{
+  "fullName": "Hassan Ali",
+  "email": "hassan.parent@example.com",
+  "password": "Password123!",
+  "linkingCode": "ABC12345"
+}
+
+### 7. Forgot Password
+POST {{HostAddress}}/api/v1/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "ahmed.student@example.com"
+}
+
+### 8. Logout
+POST {{HostAddress}}/api/v1/auth/logout
+Content-Type: application/json

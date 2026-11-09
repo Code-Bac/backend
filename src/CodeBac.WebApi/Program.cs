@@ -19,8 +19,14 @@ builder.Host.UseSerilog((ctx, lc) => lc
     .WriteTo.Console());
 
 // ── Database ───────────────────────────────────────────────────────
+var activeProvider = builder.Configuration["DatabaseProvider"] ?? "Local";
+var connectionString = builder.Configuration.GetConnectionString(activeProvider)
+    ?? builder.Configuration.GetConnectionString("DefaultConnection");
+
+Log.Information("Using database provider: {Provider}", activeProvider);
+
 builder.Services.AddDbContext<CodeBacDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(connectionString));
 
 // ── Identity + JWT ─────────────────────────────────────────────────
 builder.Services.AddIdentityServices(builder.Configuration);
