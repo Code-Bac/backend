@@ -1,6 +1,9 @@
 @CodeBac.WebApi_HostAddress = http://localhost:5118
 
-GET {{CodeBac.WebApi_HostAddress}}/weatherforecast/
+### 1. Health Check
+GET {{CodeBac.WebApi_HostAddress}}/api/v1/health
 Accept: application/json
 
-###
+### 2. Swagger JSON
+GET {{CodeBac.WebApi_HostAddress}}/swagger/v1/swagger.json
+Accept: application/json
