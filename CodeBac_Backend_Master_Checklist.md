@@ -455,7 +455,7 @@
 
 | Phase | Tasks Included | Status |
 | :--- | :--- | :---: |
-| **Phase 0: Foundation (Sprint 1)** | Solution, DbContext, 37 Entities, Identity, JWT, Linking Code | ⬜ [ 0% ] |
+| **Phase 0: Foundation (Sprint 1)** | Solution, DbContext, 37 Entities, Identity, JWT, Linking Code | ✅ [ 100% ] |
 | **Phase 1: MVP Core (Sprints 2–6)** | Curriculum, Lessons, Runner Proxy, Exercises, Quizzes, AI Tutor, Dashboard | ⬜ [ 0% ] |
 | **Phase 2: Growth (Sprints 7–12)** | Mock Exams, Gamification, Streaks, Parent Portal, Content Governance | ⬜ [ 0% ] |
 

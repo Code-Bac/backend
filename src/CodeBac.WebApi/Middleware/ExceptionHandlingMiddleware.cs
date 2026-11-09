@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using CodeBac.Application.Common;
 
 namespace CodeBac.WebApi.Middleware;
 
@@ -20,24 +21,29 @@ public class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (AppException ex)
+        {
+            _logger.LogWarning("Handled application exception: {ErrorCode} - {Message}", ex.ErrorCode, ex.Message);
+            await WriteProblemDetailsAsync(context, ex.StatusCode, ex.ErrorCode, ex.Message);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled exception for {Path}", context.Request.Path);
-            await WriteProblemDetailsAsync(context, ex);
+            await WriteProblemDetailsAsync(context, (int)HttpStatusCode.InternalServerError, "INTERNAL_SERVER_ERROR", "An unexpected error occurred.");
         }
     }
 
-    private static async Task WriteProblemDetailsAsync(HttpContext context, Exception ex)
+    private static async Task WriteProblemDetailsAsync(HttpContext context, int statusCode, string title, string detail)
     {
         context.Response.ContentType = "application/problem+json";
-        context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+        context.Response.StatusCode = statusCode;
 
         var problem = new
         {
             type = "https://tools.ietf.org/html/rfc7807",
-            title = "An unexpected error occurred.",
-            status = (int)HttpStatusCode.InternalServerError,
-            detail = ex.Message,
+            title,
+            status = statusCode,
+            detail,
             instance = context.Request.Path.ToString()
         };
 

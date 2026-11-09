@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using CodeBac.Application.DTOs.Auth;
+using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
@@ -18,6 +19,7 @@ public class AuthController : ControllerBase
     private readonly SignInManager<AppUser> _signInManager;
     private readonly TokenService _tokenService;
     private readonly CodeBacDbContext _db;
+    private readonly IEmailSender _emailSender;
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
@@ -25,12 +27,14 @@ public class AuthController : ControllerBase
         SignInManager<AppUser> signInManager,
         TokenService tokenService,
         CodeBacDbContext db,
+        IEmailSender emailSender,
         ILogger<AuthController> logger)
     {
         _userManager = userManager;
         _signInManager = signInManager;
         _tokenService = tokenService;
         _db = db;
+        _emailSender = emailSender;
         _logger = logger;
     }
 
@@ -82,7 +86,10 @@ public class AuthController : ControllerBase
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
 
-            // TODO: Send confirmation email
+            var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
+            var confirmationLink = Url.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, Request.Scheme)
+                ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
+            await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink);
 
             return StatusCode(201);
         }
@@ -281,9 +288,39 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    // GET /api/v1/auth/confirm-email
+    [HttpGet("confirm-email")]
+    public async Task<IActionResult> ConfirmEmail([FromQuery] Guid userId, [FromQuery] string token)
+    {
+        var appUser = await _userManager.FindByIdAsync(userId.ToString());
+        if (appUser == null) return BadRequest(new { error = "User not found." });
+
+        var result = await _userManager.ConfirmEmailAsync(appUser, token);
+        if (!result.Succeeded) return BadRequest(result.Errors);
+
+        var domainUser = await _db.Users.FindAsync(userId);
+        if (domainUser != null)
+        {
+            domainUser.EmailVerified = true;
+            await _db.SaveChangesAsync();
+        }
+
+        return Ok(new { message = "Email confirmed successfully." });
+    }
+
     // POST /api/v1/auth/forgot-password
     [HttpPost("forgot-password")]
-    public IActionResult ForgotPassword([FromBody] object _) => NoContent();
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto)
+    {
+        var appUser = await _userManager.FindByEmailAsync(dto.Email);
+        if (appUser != null)
+        {
+            var token = await _userManager.GeneratePasswordResetTokenAsync(appUser);
+            var resetLink = $"/auth/reset-password?email={Uri.EscapeDataString(appUser.Email!)}&token={Uri.EscapeDataString(token)}";
+            await _emailSender.SendPasswordResetAsync(appUser.Email!, appUser.FullName, resetLink);
+        }
+        return NoContent();
+    }
 
     // POST /api/v1/auth/reset-password
     [HttpPost("reset-password")]
