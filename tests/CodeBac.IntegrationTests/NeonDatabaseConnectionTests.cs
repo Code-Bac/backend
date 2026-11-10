@@ -28,17 +28,24 @@ public class NeonDatabaseConnectionTests
         var appSettingsPath = Path.Combine(dir, "src", "CodeBac.WebApi");
         var config = new ConfigurationBuilder()
             .SetBasePath(appSettingsPath)
-            .AddJsonFile("appsettings.json", optional: false)
+            .AddJsonFile("appsettings.json", optional: true)
+            .AddEnvironmentVariables()
             .Build();
 
         _connectionString = config.GetConnectionString("Neon")
             ?? config.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("Neon connection not found in appsettings.json");
+            ?? string.Empty;
     }
 
     [Fact]
     public async Task NeonPostgres_CanConnectAndHasAll37Tables()
     {
+        if (string.IsNullOrWhiteSpace(_connectionString))
+        {
+            _output.WriteLine("Skipping NeonDatabaseConnectionTests because no connection string was configured.");
+            return;
+        }
+
         var options = new DbContextOptionsBuilder<CodeBacDbContext>()
             .UseNpgsql(_connectionString)
             .Options;
@@ -114,5 +121,53 @@ public class NeonDatabaseConnectionTests
             "AspNetUsers",
             "AspNetRoles"
         });
+    }
+
+    [Fact]
+    public async Task NeonPostgres_CheckForDuplicatesBeforeIndexMigration()
+    {
+        if (string.IsNullOrWhiteSpace(_connectionString))
+        {
+            _output.WriteLine("Skipping Neon duplicate check because connection string is not set.");
+            return;
+        }
+
+        var options = new DbContextOptionsBuilder<CodeBacDbContext>()
+            .UseNpgsql(_connectionString)
+            .Options;
+
+        await using var context = new CodeBacDbContext(options);
+        var connection = context.Database.GetDbConnection();
+        await connection.OpenAsync();
+
+        // 1. REFRESH_TOKENS duplicate check
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = @"SELECT token_hash, COUNT(*) FROM ""REFRESH_TOKENS"" GROUP BY token_hash HAVING COUNT(*) > 1;";
+            await using var reader = await cmd.ExecuteReaderAsync();
+            var duplicates = new List<string>();
+            while (await reader.ReadAsync())
+            {
+                duplicates.Add($"{reader.GetString(0)}: {reader.GetInt64(1)}");
+            }
+            _output.WriteLine($"REFRESH_TOKENS duplicates count: {duplicates.Count}");
+            foreach (var d in duplicates) _output.WriteLine($"  Duplicate: {d}");
+            duplicates.Should().BeEmpty("REFRESH_TOKENS must have zero duplicate token_hash rows");
+        }
+
+        // 2. PROGRESS duplicate check
+        await using (var cmd = connection.CreateCommand())
+        {
+            cmd.CommandText = @"SELECT student_id, lesson_id, COUNT(*) FROM ""PROGRESS"" GROUP BY student_id, lesson_id HAVING COUNT(*) > 1;";
+            await using var reader = await cmd.ExecuteReaderAsync();
+            var duplicates = new List<string>();
+            while (await reader.ReadAsync())
+            {
+                duplicates.Add($"{reader.GetGuid(0)}, {reader.GetGuid(1)}: {reader.GetInt64(2)}");
+            }
+            _output.WriteLine($"PROGRESS duplicates count: {duplicates.Count}");
+            foreach (var d in duplicates) _output.WriteLine($"  Duplicate: {d}");
+            duplicates.Should().BeEmpty("PROGRESS must have zero duplicate (student_id, lesson_id) rows");
+        }
     }
 }

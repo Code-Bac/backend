@@ -482,3 +482,9 @@ $RECYCLE.BIN/
 *.swp
 .neon
 .env.local
+
+# Local configuration and secret files
+appsettings.Development.json
+appsettings.*.local.json
+secrets.json
+*.patch

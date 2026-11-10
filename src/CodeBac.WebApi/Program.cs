@@ -19,9 +19,17 @@ builder.Host.UseSerilog((ctx, lc) => lc
     .WriteTo.Console());
 
 // ── Database ───────────────────────────────────────────────────────
-var activeProvider = builder.Configuration["DatabaseProvider"] ?? "Local";
-var connectionString = builder.Configuration.GetConnectionString(activeProvider)
-    ?? builder.Configuration.GetConnectionString("DefaultConnection");
+var activeProvider = builder.Configuration["DatabaseProvider"] ?? "DefaultConnection";
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? builder.Configuration.GetConnectionString(activeProvider);
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "Database connection string 'DefaultConnection' is missing or empty. " +
+        "Set 'ConnectionStrings__DefaultConnection' via environment variables in production " +
+        "or 'dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"<value>\"' in development.");
+}
 
 Log.Information("Using database provider: {Provider}", activeProvider);
 
@@ -39,10 +47,15 @@ builder.Services.AddApplication();
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
 
 // ── Swagger ────────────────────────────────────────────────────────
 builder.Services.AddSwaggerServices();
