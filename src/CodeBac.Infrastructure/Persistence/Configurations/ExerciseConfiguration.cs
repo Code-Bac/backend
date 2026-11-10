@@ -64,15 +64,46 @@ public class ExerciseSubmissionConfiguration : IEntityTypeConfiguration<Exercise
 {
     public void Configure(EntityTypeBuilder<ExerciseSubmission> e)
     {
-        e.ToTable("EXERCISE_SUBMISSIONS");
+        e.ToTable("EXERCISE_SUBMISSIONS", t =>
+        {
+            t.HasCheckConstraint("CK_EXERCISE_SUBMISSIONS_status", 
+                "status IN ('Pending', 'Completed', 'TimedOut', 'Failed', 'ExecutionError')");
+            t.HasCheckConstraint("CK_EXERCISE_SUBMISSIONS_attempt_number", 
+                "attempt_number IS NULL OR (attempt_number >= 1 AND attempt_number <= 5)");
+        });
+
         e.HasKey(x => x.Id);
         e.Property(x => x.Id).HasColumnName("submission_id");
         e.Property(x => x.StudentId).HasColumnName("student_id");
         e.Property(x => x.ExerciseId).HasColumnName("exercise_id");
         e.Property(x => x.SubmittedCode).HasColumnName("submitted_code").IsRequired();
+        e.Property(x => x.Status)
+            .HasColumnName("status")
+            .HasConversion<string>()
+            .HasMaxLength(30)
+            .IsRequired();
+        e.Property(x => x.AttemptNumber).HasColumnName("attempt_number");
         e.Property(x => x.IsCorrect).HasColumnName("is_correct");
         e.Property(x => x.AiFeedback).HasColumnName("ai_feedback");
+        e.Property(x => x.LeaseToken).HasColumnName("lease_token");
+        e.Property(x => x.LeaseUntil).HasColumnName("lease_until");
+        e.Property(x => x.LeaseHeartbeatAt).HasColumnName("lease_heartbeat_at");
+        e.Property(x => x.AiLeaseToken).HasColumnName("ai_lease_token");
+        e.Property(x => x.AiLeaseUntil).HasColumnName("ai_lease_until");
+        e.Property(x => x.AiRetryCount).HasColumnName("ai_retry_count").HasDefaultValue(0);
         e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
+
+        // Partial unique index: max 1 per student, exercise, attempt_number (when not null)
+        e.HasIndex(x => new { x.StudentId, x.ExerciseId, x.AttemptNumber })
+            .HasDatabaseName("UX_EXERCISE_SUBMISSIONS_student_exercise_attempt")
+            .IsUnique()
+            .HasFilter("attempt_number IS NOT NULL");
+
+        // Partial recovery index: for pending executions
+        e.HasIndex(x => new { x.Status, x.LeaseUntil })
+            .HasDatabaseName("IX_EXERCISE_SUBMISSIONS_recovery")
+            .HasFilter("status = 'Pending'");
+
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Exercise).WithMany(x => x.Submissions)

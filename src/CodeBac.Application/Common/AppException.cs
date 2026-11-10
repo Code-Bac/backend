@@ -30,3 +30,9 @@ public class ConflictException : AppException
     public ConflictException(string message, string errorCode = "CONFLICT")
         : base(message, errorCode, 409) { }
 }
+
+public class ServiceUnavailableException : AppException
+{
+    public ServiceUnavailableException(string message = "Service temporarily unavailable.", string errorCode = "SERVICE_UNAVAILABLE")
+        : base(message, errorCode, 503) { }
+}

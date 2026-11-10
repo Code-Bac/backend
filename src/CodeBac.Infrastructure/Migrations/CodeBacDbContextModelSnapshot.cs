@@ -378,6 +378,24 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("ai_feedback");
 
+                    b.Property<Guid?>("AiLeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_lease_token");
+
+                    b.Property<DateTime?>("AiLeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ai_lease_until");
+
+                    b.Property<int>("AiRetryCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("ai_retry_count");
+
+                    b.Property<int?>("AttemptNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt_number");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -388,6 +406,24 @@ namespace CodeBac.Infrastructure.Migrations
                     b.Property<bool>("IsCorrect")
                         .HasColumnType("boolean")
                         .HasColumnName("is_correct");
+
+                    b.Property<DateTime?>("LeaseHeartbeatAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_heartbeat_at");
+
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
+                    b.Property<DateTime?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
 
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uuid")
@@ -406,9 +442,21 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("ExerciseId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("Status", "LeaseUntil")
+                        .HasDatabaseName("IX_EXERCISE_SUBMISSIONS_recovery")
+                        .HasFilter("status = 'Pending'");
 
-                    b.ToTable("EXERCISE_SUBMISSIONS", (string)null);
+                    b.HasIndex("StudentId", "ExerciseId", "AttemptNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EXERCISE_SUBMISSIONS_student_exercise_attempt")
+                        .HasFilter("attempt_number IS NOT NULL");
+
+                    b.ToTable("EXERCISE_SUBMISSIONS", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EXERCISE_SUBMISSIONS_attempt_number", "attempt_number IS NULL OR (attempt_number >= 1 AND attempt_number <= 5)");
+
+                            t.HasCheckConstraint("CK_EXERCISE_SUBMISSIONS_status", "status IN ('Pending', 'Completed', 'TimedOut', 'Failed', 'ExecutionError')");
+                        });
                 });
 
             modelBuilder.Entity("CodeBac.Domain.Entities.ExerciseTestCase", b =>

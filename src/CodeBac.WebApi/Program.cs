@@ -1,5 +1,6 @@
 using CodeBac.Application;
 using CodeBac.Application.Interfaces;
+using CodeBac.Infrastructure.BackgroundJobs;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.Infrastructure.Services;
@@ -42,6 +43,33 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
+
+// ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
+builder.Services.AddSingleton<IAiFeedbackQueue, AiFeedbackQueue>();
+builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
+{
+    var baseUrl = builder.Configuration["Runner:BaseUrl"];
+    if (!string.IsNullOrWhiteSpace(baseUrl))
+    {
+        client.BaseAddress = new Uri(baseUrl);
+    }
+    client.Timeout = TimeSpan.FromSeconds(8); // 8.0s transport deadline
+});
+
+builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
+{
+    var baseUrl = builder.Configuration["AiService:BaseUrl"];
+    if (!string.IsNullOrWhiteSpace(baseUrl))
+    {
+        client.BaseAddress = new Uri(baseUrl);
+    }
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
+
+// ── Background Workers (Sprint 3) ──────────────────────────────────
+builder.Services.AddHostedService<SubmissionOrphanRecoveryWorker>();
+builder.Services.AddHostedService<AiFeedbackWorker>();
+
 builder.Services.AddControllers();
 
 // ── Swagger ────────────────────────────────────────────────────────
