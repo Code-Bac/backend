@@ -393,3 +393,4 @@ public class ExercisesIntegrationTests : IClassFixture<TestWebApplicationFactory
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 }
+

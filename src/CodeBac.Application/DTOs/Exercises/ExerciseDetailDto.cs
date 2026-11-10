@@ -19,3 +19,4 @@ public record ExerciseDetailDto(
     bool IsSolved,
     List<VisibleTestCaseDto> TestCases
 );
+

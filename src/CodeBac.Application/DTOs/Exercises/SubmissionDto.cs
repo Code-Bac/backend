@@ -29,3 +29,4 @@ public record ReferenceSolutionDto(
     Guid ExerciseId,
     string SolutionCode
 );
+
