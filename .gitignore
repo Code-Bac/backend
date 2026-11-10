@@ -6,12 +6,18 @@
 # dotenv files
 .env
 
+# Patch files
+*.patch
+
 # User-specific files
 *.rsuser
 *.suo
 *.user
 *.userosscache
 *.sln.docstates
+
+# Patch files
+*.patch
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs

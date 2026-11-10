@@ -91,9 +91,31 @@ public class GlossaryTermConfiguration : IEntityTypeConfiguration<GlossaryTerm>
         e.Property(x => x.TermEn).HasColumnName("term_en").IsRequired();
         e.Property(x => x.DefinitionAr).HasColumnName("definition_ar").IsRequired();
         e.Property(x => x.DefinitionEn).HasColumnName("definition_en").IsRequired();
+        e.Property(x => x.TermArNormalized).HasColumnName("term_ar_normalized").IsRequired();
+        e.Property(x => x.DefinitionArNormalized).HasColumnName("definition_ar_normalized").IsRequired();
         e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasQueryFilter(x => !x.IsDeleted);
+
+        e.HasIndex(x => x.TermArNormalized)
+            .HasDatabaseName("IX_GLOSSARY_TERMS_term_ar_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
+        e.HasIndex(x => x.DefinitionArNormalized)
+            .HasDatabaseName("IX_GLOSSARY_TERMS_def_ar_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
+        e.HasIndex(x => x.TermEn)
+            .HasDatabaseName("IX_GLOSSARY_TERMS_term_en_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+
+        e.HasIndex(x => x.DefinitionEn)
+            .HasDatabaseName("IX_GLOSSARY_TERMS_def_en_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
     }
 }
 

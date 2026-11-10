@@ -48,6 +48,9 @@ public class PointsTransactionConfiguration : IEntityTypeConfiguration<PointsTra
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
+        e.HasIndex(x => new { x.StudentId, x.Reason })
+            .IsUnique()
+            .HasDatabaseName("UX_POINTS_TRANSACTIONS_student_reason");
     }
 }
 

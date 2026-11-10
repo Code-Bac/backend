@@ -20,6 +20,9 @@ public class ProgressConfiguration : IEntityTypeConfiguration<Progress>
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.Lesson).WithMany()
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
+        e.HasIndex(x => new { x.StudentId, x.LessonId })
+            .IsUnique()
+            .HasDatabaseName("UX_PROGRESS_student_lesson");
     }
 }
 

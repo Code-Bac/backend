@@ -12,7 +12,7 @@ public class HealthController : ControllerBase
         return Ok(new
         {
             status = "healthy",
-            service = "CodeBac Backend API [says] Ahmed Loves Reem",
+            service = "CodeBac Backend API",
             timestamp = DateTime.UtcNow.AddHours(2)
         });
     }

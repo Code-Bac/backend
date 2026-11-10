@@ -20,6 +20,7 @@ namespace CodeBac.Infrastructure.Migrations
                 .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("CodeBac.Domain.Entities.AiInteraction", b =>
@@ -466,6 +467,11 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("definition_ar");
 
+                    b.Property<string>("DefinitionArNormalized")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("definition_ar_normalized");
+
                     b.Property<string>("DefinitionEn")
                         .IsRequired()
                         .HasColumnType("text")
@@ -480,12 +486,41 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("term_ar");
 
+                    b.Property<string>("TermArNormalized")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("term_ar_normalized");
+
                     b.Property<string>("TermEn")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("term_en");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DefinitionArNormalized")
+                        .HasDatabaseName("IX_GLOSSARY_TERMS_def_ar_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("DefinitionArNormalized"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("DefinitionArNormalized"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("DefinitionEn")
+                        .HasDatabaseName("IX_GLOSSARY_TERMS_def_en_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("DefinitionEn"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("DefinitionEn"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("TermArNormalized")
+                        .HasDatabaseName("IX_GLOSSARY_TERMS_term_ar_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("TermArNormalized"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("TermArNormalized"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("TermEn")
+                        .HasDatabaseName("IX_GLOSSARY_TERMS_term_en_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("TermEn"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("TermEn"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("GLOSSARY_TERMS", (string)null);
                 });
@@ -896,7 +931,9 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "Reason")
+                        .IsUnique()
+                        .HasDatabaseName("UX_POINTS_TRANSACTIONS_student_reason");
 
                     b.ToTable("POINTS_TRANSACTIONS", (string)null);
                 });
@@ -936,7 +973,9 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("LessonId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "LessonId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PROGRESS_student_lesson");
 
                     b.ToTable("PROGRESS", (string)null);
                 });

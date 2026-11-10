@@ -73,6 +73,7 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.HasPostgresExtension("pg_trgm");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CodeBacDbContext).Assembly);
     }
 }
