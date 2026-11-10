@@ -9,15 +9,15 @@
 # Patch files
 *.patch
 
+# Documentation & planning markdown files
+docs/
+
 # User-specific files
 *.rsuser
 *.suo
 *.user
 *.userosscache
 *.sln.docstates
-
-# Patch files
-*.patch
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
