@@ -405,7 +405,7 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("ExerciseId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "ExerciseId", "SubmittedAt");
 
                     b.ToTable("EXERCISE_SUBMISSIONS", (string)null);
                 });
@@ -777,7 +777,7 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("ExamId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "ExamId", "SubmittedAt");
 
                     b.ToTable("MOCK_EXAM_ATTEMPTS", (string)null);
                 });
@@ -936,7 +936,8 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("LessonId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "LessonId")
+                        .IsUnique();
 
                     b.ToTable("PROGRESS", (string)null);
                 });
@@ -1097,7 +1098,7 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("QuizId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "QuizId", "SubmittedAt");
 
                     b.ToTable("QUIZ_ATTEMPTS", (string)null);
                 });
@@ -1152,6 +1153,9 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
 
                     b.HasIndex("UserId");
 

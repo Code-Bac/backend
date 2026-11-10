@@ -87,6 +87,7 @@ public class QuizAttemptConfiguration : IEntityTypeConfiguration<QuizAttempt>
         e.Property(x => x.Score).HasColumnName("score");
         e.Property(x => x.StartedAt).HasColumnName("started_at");
         e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
+        e.HasIndex(x => new { x.StudentId, x.QuizId, x.SubmittedAt });
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Quiz).WithMany(x => x.Attempts)
@@ -162,6 +163,7 @@ public class MockExamAttemptConfiguration : IEntityTypeConfiguration<MockExamAtt
         e.Property(x => x.Score).HasColumnName("score");
         e.Property(x => x.StartedAt).HasColumnName("started_at");
         e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
+        e.HasIndex(x => new { x.StudentId, x.ExamId, x.SubmittedAt });
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Exam).WithMany(x => x.Attempts)

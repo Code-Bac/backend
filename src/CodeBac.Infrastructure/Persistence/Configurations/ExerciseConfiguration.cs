@@ -73,6 +73,7 @@ public class ExerciseSubmissionConfiguration : IEntityTypeConfiguration<Exercise
         e.Property(x => x.IsCorrect).HasColumnName("is_correct");
         e.Property(x => x.AiFeedback).HasColumnName("ai_feedback");
         e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
+        e.HasIndex(x => new { x.StudentId, x.ExerciseId, x.SubmittedAt });
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Exercise).WithMany(x => x.Submissions)

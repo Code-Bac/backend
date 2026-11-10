@@ -16,6 +16,7 @@ public class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
         e.Property(x => x.IsRevoked).HasColumnName("is_revoked");
         e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        e.HasIndex(x => x.TokenHash).IsUnique();
         e.HasOne(x => x.User).WithMany(x => x.RefreshTokens)
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
     }

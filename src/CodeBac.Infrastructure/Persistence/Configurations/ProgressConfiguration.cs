@@ -16,6 +16,7 @@ public class ProgressConfiguration : IEntityTypeConfiguration<Progress>
         e.Property(x => x.Status).HasColumnName("status").HasConversion<string>();
         e.Property(x => x.CompletionPercentage).HasColumnName("completion_percentage");
         e.Property(x => x.LastAccessedAt).HasColumnName("last_accessed_at");
+        e.HasIndex(x => new { x.StudentId, x.LessonId }).IsUnique();
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.Lesson).WithMany()
