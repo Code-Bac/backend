@@ -21,6 +21,14 @@ public class ExceptionHandlingMiddleware
         {
             await _next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogDebug("Request aborted by client for {Path}", context.Request.Path);
+            if (!context.Response.HasStarted)
+            {
+                context.Response.StatusCode = 499;
+            }
+        }
         catch (AppException ex)
         {
             _logger.LogWarning("Handled application exception: {ErrorCode} - {Message}", ex.ErrorCode, ex.Message);
