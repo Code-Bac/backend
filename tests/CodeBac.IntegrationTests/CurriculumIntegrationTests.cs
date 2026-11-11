@@ -179,7 +179,7 @@ public class CurriculumIntegrationTests : IClassFixture<TestWebApplicationFactor
         // Act: Valid Subject
         var validResponse = await client.GetAsync($"/api/v1/subjects/{subjectId}/units");
         validResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        var units = await validResponse.Content.ReadFromJsonAsync<List<UnitDto>>();
+        var units = await validResponse.Content.ReadFromJsonAsync<List<UnitDto>>(TestJson.Options);
         units.Should().NotBeNull();
         var foundUnit = units!.FirstOrDefault(u => u.Id == unit.Id);
         foundUnit.Should().NotBeNull();
@@ -217,7 +217,7 @@ public class CurriculumIntegrationTests : IClassFixture<TestWebApplicationFactor
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var detail = await response.Content.ReadFromJsonAsync<LessonDetailDto>();
+        var detail = await response.Content.ReadFromJsonAsync<LessonDetailDto>(TestJson.Options);
         detail.Should().NotBeNull();
         detail!.TitleEn.Should().Be("Detailed Lesson");
         detail.Content.Should().Be("# Markdown");

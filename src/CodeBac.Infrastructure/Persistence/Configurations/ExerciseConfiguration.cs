@@ -104,6 +104,10 @@ public class ExerciseSubmissionConfiguration : IEntityTypeConfiguration<Exercise
             .HasDatabaseName("IX_EXERCISE_SUBMISSIONS_recovery")
             .HasFilter("status = 'Pending'");
 
+        // Submission history lookups (newest first per student/exercise)
+        e.HasIndex(x => new { x.StudentId, x.ExerciseId, x.SubmittedAt })
+            .HasDatabaseName("IX_EXERCISE_SUBMISSIONS_student_exercise_submitted");
+
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Exercise).WithMany(x => x.Submissions)

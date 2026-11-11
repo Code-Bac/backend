@@ -451,6 +451,9 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasDatabaseName("UX_EXERCISE_SUBMISSIONS_student_exercise_attempt")
                         .HasFilter("attempt_number IS NOT NULL");
 
+                    b.HasIndex("StudentId", "ExerciseId", "SubmittedAt")
+                        .HasDatabaseName("IX_EXERCISE_SUBMISSIONS_student_exercise_submitted");
+
                     b.ToTable("EXERCISE_SUBMISSIONS", null, t =>
                         {
                             t.HasCheckConstraint("CK_EXERCISE_SUBMISSIONS_attempt_number", "attempt_number IS NULL OR (attempt_number >= 1 AND attempt_number <= 5)");
@@ -860,7 +863,7 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("ExamId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "ExamId", "SubmittedAt");
 
                     b.ToTable("MOCK_EXAM_ATTEMPTS", (string)null);
                 });
@@ -1184,7 +1187,7 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("QuizId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "QuizId", "SubmittedAt");
 
                     b.ToTable("QUIZ_ATTEMPTS", (string)null);
                 });
@@ -1239,6 +1242,9 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
 
                     b.HasIndex("UserId");
 

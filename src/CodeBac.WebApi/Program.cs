@@ -23,11 +23,23 @@ builder.Host.UseSerilog((ctx, lc) => lc
     .WriteTo.Console());
 
 // ── Database ───────────────────────────────────────────────────────
-var activeProvider = builder.Configuration["DatabaseProvider"] ?? "Local";
-var connectionString = builder.Configuration.GetConnectionString(activeProvider)
-    ?? builder.Configuration.GetConnectionString("DefaultConnection");
+// "DatabaseProvider" (optional) selects a named connection string, e.g. "Local" or "Neon".
+// When it is not set, the standard "DefaultConnection" is used.
+// Real connection strings must come from user-secrets / environment variables, never appsettings.json.
+var activeProvider = builder.Configuration["DatabaseProvider"];
+var connectionString = string.IsNullOrWhiteSpace(activeProvider)
+    ? builder.Configuration.GetConnectionString("DefaultConnection")
+    : builder.Configuration.GetConnectionString(activeProvider);
 
-Log.Information("Using database provider: {Provider}", activeProvider);
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "Database connection string is missing or empty. " +
+        "Set 'ConnectionStrings__DefaultConnection' via environment variables in production " +
+        "or 'dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"<value>\"' in development.");
+}
+
+Log.Information("Using database connection: {Provider}", activeProvider ?? "DefaultConnection");
 
 builder.Services.AddDbContext<CodeBacDbContext>(options =>
     options.UseNpgsql(connectionString));
@@ -43,10 +55,10 @@ builder.Services.AddApplication();
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
-
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
 builder.Services.AddSingleton<IAiFeedbackQueue, AiFeedbackQueue>();
 builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
@@ -73,7 +85,11 @@ builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
 builder.Services.AddHostedService<SubmissionOrphanRecoveryWorker>();
 builder.Services.AddHostedService<AiFeedbackWorker>();
 
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    });
 
 // ── Swagger ────────────────────────────────────────────────────────
 builder.Services.AddSwaggerServices();

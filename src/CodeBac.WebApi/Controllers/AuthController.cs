@@ -21,6 +21,7 @@ public class AuthController : ControllerBase
     private readonly CodeBacDbContext _db;
     private readonly IEmailSender _emailSender;
     private readonly ILogger<AuthController> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public AuthController(
         UserManager<AppUser> userManager,
@@ -28,7 +29,8 @@ public class AuthController : ControllerBase
         TokenService tokenService,
         CodeBacDbContext db,
         IEmailSender emailSender,
-        ILogger<AuthController> logger)
+        ILogger<AuthController> logger,
+        TimeProvider? timeProvider = null)
     {
         _userManager = userManager;
         _signInManager = signInManager;
@@ -36,13 +38,14 @@ public class AuthController : ControllerBase
         _db = db;
         _emailSender = emailSender;
         _logger = logger;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     // POST /api/v1/auth/register/student
     [HttpPost("register/student")]
-    public async Task<IActionResult> RegisterStudent([FromBody] StudentRegisterDto dto)
+    public async Task<IActionResult> RegisterStudent([FromBody] StudentRegisterDto dto, CancellationToken ct)
     {
-        await using var tx = await _db.Database.BeginTransactionAsync();
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
             var appUser = new AppUser
@@ -65,11 +68,10 @@ public class AuthController : ControllerBase
                 FullName = dto.FullName,
                 Email = dto.Email,
                 Role = Domain.Enums.UserRole.Student,
+                Gender = dto.Gender,
                 EmailVerified = false,
                 IsActive = true
             };
-            if (!string.IsNullOrWhiteSpace(dto.Gender))
-                domainUser.Gender = Enum.Parse<Domain.Enums.GenderType>(dto.Gender, ignoreCase: true);
 
             _db.Users.Add(domainUser);
 
@@ -83,32 +85,33 @@ public class AuthController : ControllerBase
             };
             _db.ParentLinkingCodes.Add(linkingCode);
 
-            await _db.SaveChangesAsync();
-            await tx.CommitAsync();
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
 
             var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
-            var confirmationLink = Url.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, Request.Scheme)
+            var scheme = Request?.Scheme ?? "https";
+            var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
                 ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
-            await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink);
+            await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
 
             return StatusCode(201);
         }
         catch
         {
-            await tx.RollbackAsync();
+            await tx.RollbackAsync(ct);
             throw;
         }
     }
 
     // POST /api/v1/auth/register/parent
     [HttpPost("register/parent")]
-    public async Task<IActionResult> RegisterParent([FromBody] ParentRegisterDto dto)
+    public async Task<IActionResult> RegisterParent([FromBody] ParentRegisterDto dto, CancellationToken ct)
     {
-        await using var tx = await _db.Database.BeginTransactionAsync();
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
             var linkingRecord = await _db.ParentLinkingCodes
-                .FirstOrDefaultAsync(x => x.Code == dto.LinkingCode && !x.IsUsed);
+                .FirstOrDefaultAsync(x => x.Code == dto.LinkingCode && !x.IsUsed, ct);
 
             if (linkingRecord == null)
                 return BadRequest(new { message = "Invalid or already-used linking code." });
@@ -148,27 +151,54 @@ public class AuthController : ControllerBase
             linkingRecord.IsUsed = true;
             linkingRecord.UsedAt = DateTime.UtcNow;
 
-            await _db.SaveChangesAsync();
-            await tx.CommitAsync();
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+
+            var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
+            var scheme = Request?.Scheme ?? "https";
+            var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
+                ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
+            await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
 
             return StatusCode(201);
         }
         catch
         {
-            await tx.RollbackAsync();
+            await tx.RollbackAsync(ct);
             throw;
         }
     }
 
+    // POST /api/v1/auth/resend-confirmation
+    // TODO: Apply rate limiter policy named "auth" (Task 2.6)
+    [HttpPost("resend-confirmation")]
+    public async Task<IActionResult> ResendConfirmation([FromBody] ResendConfirmationDto dto, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(dto.Email))
+        {
+            var appUser = await _userManager.FindByEmailAsync(dto.Email);
+            if (appUser != null && !await _userManager.IsEmailConfirmedAsync(appUser))
+            {
+                var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
+                var scheme = Request?.Scheme ?? "https";
+                var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
+                    ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
+                await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
+            }
+        }
+
+        return NoContent();
+    }
+
     // POST /api/v1/auth/login
     [HttpPost("login")]
-    public async Task<IActionResult> Login([FromBody] LoginDto dto)
+    public async Task<IActionResult> Login([FromBody] LoginDto dto, CancellationToken ct)
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null)
             return Unauthorized(new { message = "Invalid credentials." });
 
-        var domainUser = await _db.Users.FindAsync(appUser.Id);
+        var domainUser = await _db.Users.FindAsync(new object[] { appUser.Id }, ct);
         if (domainUser is { IsActive: false })
             return Unauthorized(new { message = "Account is suspended." });
 
@@ -176,36 +206,38 @@ public class AuthController : ControllerBase
         if (!result.Succeeded)
             return Unauthorized(new { message = "Invalid credentials." });
 
-        // Update streak
-        var streak = await _db.Streaks.FirstOrDefaultAsync(s => s.StudentId == appUser.Id);
-        var cairoNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow,
-            TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time"));
-        var today = DateOnly.FromDateTime(cairoNow);
-
-        if (streak == null)
-        {
-            streak = new Streak { StudentId = appUser.Id, CurrentStreak = 1, LongestStreak = 1, LastLoginDate = today };
-            _db.Streaks.Add(streak);
-        }
-        else if (streak.LastLoginDate == today)
-        {
-            // same day, no-op
-        }
-        else if (streak.LastLoginDate == today.AddDays(-1))
-        {
-            streak.CurrentStreak++;
-            if (streak.CurrentStreak > streak.LongestStreak) streak.LongestStreak = streak.CurrentStreak;
-            streak.LastLoginDate = today;
-            streak.UpdatedAt = DateTime.UtcNow;
-        }
-        else
-        {
-            streak.CurrentStreak = 1;
-            streak.LastLoginDate = today;
-            streak.UpdatedAt = DateTime.UtcNow;
-        }
-
         var roles = await _userManager.GetRolesAsync(appUser);
+
+        // Update streak (students only)
+        if (roles.Contains("Student"))
+        {
+            var streak = await _db.Streaks.FirstOrDefaultAsync(s => s.StudentId == appUser.Id, ct);
+            var today = GetCairoToday();
+
+            if (streak == null)
+            {
+                streak = new Streak { StudentId = appUser.Id, CurrentStreak = 1, LongestStreak = 1, LastLoginDate = today };
+                _db.Streaks.Add(streak);
+            }
+            else if (streak.LastLoginDate == today)
+            {
+                // same day, no-op
+            }
+            else if (streak.LastLoginDate == today.AddDays(-1))
+            {
+                streak.CurrentStreak++;
+                if (streak.CurrentStreak > streak.LongestStreak) streak.LongestStreak = streak.CurrentStreak;
+                streak.LastLoginDate = today;
+                streak.UpdatedAt = DateTime.UtcNow;
+            }
+            else
+            {
+                streak.CurrentStreak = 1;
+                streak.LastLoginDate = today;
+                streak.UpdatedAt = DateTime.UtcNow;
+            }
+        }
+
         var accessToken = _tokenService.GenerateAccessToken(appUser, roles);
         var rawRefreshToken = _tokenService.GenerateRefreshToken();
         var tokenHash = _tokenService.HashToken(rawRefreshToken);
@@ -217,7 +249,7 @@ public class AuthController : ControllerBase
             ExpiresAt = DateTime.UtcNow.AddDays(7)
         });
 
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
 
         Response.Cookies.Append("refresh_token", rawRefreshToken, new CookieOptions
         {
@@ -232,7 +264,7 @@ public class AuthController : ControllerBase
 
     // POST /api/v1/auth/refresh
     [HttpPost("refresh")]
-    public async Task<IActionResult> Refresh()
+    public async Task<IActionResult> Refresh(CancellationToken ct)
     {
         if (!Request.Cookies.TryGetValue("refresh_token", out var rawToken))
             return Unauthorized();
@@ -240,7 +272,7 @@ public class AuthController : ControllerBase
         var hash = _tokenService.HashToken(rawToken);
         var stored = await _db.RefreshTokens
             .Include(r => r.User)
-            .FirstOrDefaultAsync(r => r.TokenHash == hash && !r.IsRevoked && r.ExpiresAt > DateTime.UtcNow);
+            .FirstOrDefaultAsync(r => r.TokenHash == hash && !r.IsRevoked && r.ExpiresAt > DateTime.UtcNow, ct);
 
         if (stored == null)
             return Unauthorized();
@@ -262,7 +294,7 @@ public class AuthController : ControllerBase
             ExpiresAt = DateTime.UtcNow.AddDays(7)
         });
 
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
 
         Response.Cookies.Append("refresh_token", newRaw, new CookieOptions
         {
@@ -275,14 +307,14 @@ public class AuthController : ControllerBase
 
     // POST /api/v1/auth/logout
     [HttpPost("logout")]
-    public async Task<IActionResult> Logout()
+    public async Task<IActionResult> Logout(CancellationToken ct)
     {
         if (Request.Cookies.TryGetValue("refresh_token", out var rawToken))
         {
             var hash = _tokenService.HashToken(rawToken);
-            var stored = await _db.RefreshTokens.FirstOrDefaultAsync(r => r.TokenHash == hash);
+            var stored = await _db.RefreshTokens.FirstOrDefaultAsync(r => r.TokenHash == hash, ct);
             if (stored != null) stored.IsRevoked = true;
-            await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync(ct);
         }
         Response.Cookies.Delete("refresh_token");
         return NoContent();
@@ -290,7 +322,7 @@ public class AuthController : ControllerBase
 
     // GET /api/v1/auth/confirm-email
     [HttpGet("confirm-email")]
-    public async Task<IActionResult> ConfirmEmail([FromQuery] Guid userId, [FromQuery] string token)
+    public async Task<IActionResult> ConfirmEmail([FromQuery] Guid userId, [FromQuery] string token, CancellationToken ct)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
         if (appUser == null) return BadRequest(new { error = "User not found." });
@@ -298,11 +330,11 @@ public class AuthController : ControllerBase
         var result = await _userManager.ConfirmEmailAsync(appUser, token);
         if (!result.Succeeded) return BadRequest(result.Errors);
 
-        var domainUser = await _db.Users.FindAsync(userId);
+        var domainUser = await _db.Users.FindAsync(new object[] { userId }, ct);
         if (domainUser != null)
         {
             domainUser.EmailVerified = true;
-            await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync(ct);
         }
 
         return Ok(new { message = "Email confirmed successfully." });
@@ -310,21 +342,21 @@ public class AuthController : ControllerBase
 
     // POST /api/v1/auth/forgot-password
     [HttpPost("forgot-password")]
-    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto)
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto, CancellationToken ct)
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser != null)
         {
             var token = await _userManager.GeneratePasswordResetTokenAsync(appUser);
             var resetLink = $"/auth/reset-password?email={Uri.EscapeDataString(appUser.Email!)}&token={Uri.EscapeDataString(token)}";
-            await _emailSender.SendPasswordResetAsync(appUser.Email!, appUser.FullName, resetLink);
+            await _emailSender.SendPasswordResetAsync(appUser.Email!, appUser.FullName, resetLink, ct);
         }
         return NoContent();
     }
 
     // POST /api/v1/auth/reset-password
     [HttpPost("reset-password")]
-    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto)
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto, CancellationToken ct)
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null) return NoContent();
@@ -333,11 +365,20 @@ public class AuthController : ControllerBase
         if (!result.Succeeded) return BadRequest(result.Errors);
 
         // Revoke all refresh tokens
-        var tokens = await _db.RefreshTokens.Where(r => r.UserId == appUser.Id && !r.IsRevoked).ToListAsync();
+        var tokens = await _db.RefreshTokens.Where(r => r.UserId == appUser.Id && !r.IsRevoked).ToListAsync(ct);
         foreach (var t in tokens) t.IsRevoked = true;
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
 
         return NoContent();
+    }
+
+    private DateOnly GetCairoToday()
+    {
+        var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        var cairoNow = TimeZoneInfo.ConvertTimeFromUtc(
+            utcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time"));
+        return DateOnly.FromDateTime(cairoNow);
     }
 
     private static string GenerateLinkingCode()
