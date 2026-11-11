@@ -5,6 +5,12 @@
 
 # dotenv files
 .env
+.env.local
+
+# Local settings & secrets
+appsettings.Local.json
+**/appsettings.Local.json
+*.Local.json
 
 # Patch files
 *.patch

@@ -29,6 +29,9 @@ public class NeonDatabaseConnectionTests
         var config = new ConfigurationBuilder()
             .SetBasePath(appSettingsPath)
             .AddJsonFile("appsettings.json", optional: false)
+            .AddJsonFile("appsettings.Local.json", optional: true)
+            .AddUserSecrets<NeonDatabaseConnectionTests>(optional: true)
+            .AddEnvironmentVariables()
             .Build();
 
         _connectionString = config.GetConnectionString("Neon")
