@@ -24,7 +24,9 @@ public class JwtOptions : IValidatableObject
         if (string.IsNullOrWhiteSpace(Key))
         {
             yield return new ValidationResult(
-                "Jwt:Key is required and cannot be empty.",
+                "Jwt:Key is required and cannot be empty. Provide it with " +
+                "'dotnet user-secrets set \"Jwt:Key\" \"<value>\" --project src/CodeBac.WebApi' " +
+                "or the 'Jwt__Key' environment variable.",
                 [nameof(Key)]);
         }
         else if (Encoding.UTF8.GetByteCount(Key) < 32)

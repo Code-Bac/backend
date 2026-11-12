@@ -72,26 +72,18 @@ public class AiFeedbackWorker : BackgroundService
 
         var workerToken = Guid.NewGuid();
 
-        // 1. Claim next pending or expired job using PostgreSQL SKIP LOCKED
-        var pendingSubmissions = await db.ExerciseSubmissions
-            .FromSqlInterpolated($@"
-                WITH cte AS (
-                    SELECT submission_id FROM ""EXERCISE_SUBMISSIONS""
-                    WHERE (ai_feedback = 'PENDING' OR (ai_feedback = 'PROCESSING' AND ai_lease_until < NOW()))
-                      AND status = 'Completed' AND ai_retry_count < 3
-                    ORDER BY submitted_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
-                )
-                UPDATE ""EXERCISE_SUBMISSIONS"" s
-                SET ai_feedback = 'PROCESSING',
-                    ai_lease_token = {workerToken},
-                    ai_lease_until = NOW() + INTERVAL '30 seconds',
-                    ai_retry_count = s.ai_retry_count + 1
-                FROM cte WHERE s.submission_id = cte.submission_id
-                RETURNING s.*;")
-            .Include(s => s.Exercise)
-            .ToListAsync(ct);
+        // 1. Claim next pending or lease-expired job using PostgreSQL SKIP LOCKED.
+        //    The claim is a standalone UPDATE ... RETURNING statement (see AiFeedbackClaim);
+        //    the row is loaded separately because an Include() cannot be composed over it.
+        var submissionId = await AiFeedbackClaim.ClaimNextAsync(
+            db, workerToken, TimeSpan.FromSeconds(30), ct);
 
-        var submission = pendingSubmissions.FirstOrDefault();
+        if (submissionId is null) return;
+
+        var submission = await db.ExerciseSubmissions
+            .Include(s => s.Exercise)
+            .FirstOrDefaultAsync(s => s.Id == submissionId, ct);
+
         if (submission == null) return;
 
         try
