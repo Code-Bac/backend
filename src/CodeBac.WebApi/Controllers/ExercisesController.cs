@@ -5,6 +5,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -411,7 +412,7 @@ public class ExercisesController : ControllerBase
                     }
                 }
 
-                // Check lesson completion gating
+                // Check lesson completion gating (Q1 option A: every exercise must be solved)
                 var exercise = await _db.Exercises.FirstOrDefaultAsync(e => e.Id == id, ct);
                 if (exercise != null)
                 {
@@ -422,9 +423,10 @@ public class ExercisesController : ControllerBase
                         .Distinct()
                         .CountAsync(ct);
 
+                    var progress = await _db.Progresses.FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == exercise.LessonId, ct);
+
                     if (solvedCount >= totalExercises)
                     {
-                        var progress = await _db.Progresses.FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == exercise.LessonId, ct);
                         if (progress != null)
                         {
                             progress.Status = ProgressStatus.Completed;
@@ -440,6 +442,37 @@ public class ExercisesController : ControllerBase
                                 LessonId = exercise.LessonId,
                                 Status = ProgressStatus.Completed,
                                 CompletionPercentage = 100.0m,
+                                LastAccessedAt = DateTime.UtcNow,
+                                CreatedAt = DateTime.UtcNow
+                            });
+                        }
+
+                        // Q1 (A1): lesson bonus is identical to the no-exercise completion path.
+                        await _db.SaveChangesAsync(ct);
+                        await LessonCompletionService.AwardLessonBonusAsync(
+                            _db, studentId, exercise.LessonId, DateTime.UtcNow, ct);
+                    }
+                    else
+                    {
+                        var percentage = Math.Round(solvedCount * 100.0m / totalExercises, 1);
+
+                        if (progress != null)
+                        {
+                            progress.Status = progress.Status == ProgressStatus.NotStarted
+                                ? ProgressStatus.InProgress
+                                : progress.Status;
+                            progress.CompletionPercentage = percentage;
+                            progress.LastAccessedAt = DateTime.UtcNow;
+                        }
+                        else
+                        {
+                            _db.Progresses.Add(new Progress
+                            {
+                                Id = Guid.NewGuid(),
+                                StudentId = studentId,
+                                LessonId = exercise.LessonId,
+                                Status = ProgressStatus.InProgress,
+                                CompletionPercentage = percentage,
                                 LastAccessedAt = DateTime.UtcNow,
                                 CreatedAt = DateTime.UtcNow
                             });

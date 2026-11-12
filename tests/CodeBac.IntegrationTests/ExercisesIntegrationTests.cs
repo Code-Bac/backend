@@ -275,11 +275,15 @@ public class ExercisesIntegrationTests : IClassFixture<TestWebApplicationFactory
         await using var verifyDb = await GetDbContextAsync();
         var profile = await verifyDb.StudentProfiles.FirstOrDefaultAsync(sp => sp.StudentId == studentId);
         profile.Should().NotBeNull();
-        profile!.TotalPoints.Should().Be(20);
+        profile!.TotalPoints.Should().Be(30); // 20 exercise + 10 lesson completion bonus (Q1 A1)
 
         var pointsTx = await verifyDb.PointsTransactions.FirstOrDefaultAsync(p => p.StudentId == studentId && p.Reason == $"exercise:{exercise.Id}");
         pointsTx.Should().NotBeNull();
         pointsTx!.Points.Should().Be(20);
+
+        var lessonBonus = await verifyDb.PointsTransactions.FirstOrDefaultAsync(p => p.StudentId == studentId && p.Reason == $"lesson:{lesson.Id}");
+        lessonBonus.Should().NotBeNull("exercise-driven completion must award the same 10-point lesson bonus as the manual path");
+        lessonBonus!.Points.Should().Be(10);
 
         // Verify lesson progress completion
         var progress = await verifyDb.Progresses.FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == lesson.Id);
@@ -317,7 +321,7 @@ public class ExercisesIntegrationTests : IClassFixture<TestWebApplicationFactory
 
         await using var verifyDb = await GetDbContextAsync();
         var profile = await verifyDb.StudentProfiles.FirstOrDefaultAsync(sp => sp.StudentId == studentId);
-        profile!.TotalPoints.Should().Be(20); // Still 20, not 40
+        profile!.TotalPoints.Should().Be(30); // 20 exercise + 10 lesson bonus, awarded once
     }
 
     [Fact]
@@ -391,6 +395,52 @@ public class ExercisesIntegrationTests : IClassFixture<TestWebApplicationFactory
         var response = await client.PostAsJsonAsync($"/api/v1/exercises/{exercise.Id}/submit", request);
 
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
+    public async Task SubmitExercise_WhenLessonPartiallySolved_TracksPercentage_AndAwardsNoLessonBonus()
+    {
+        await using var db = await GetDbContextAsync();
+        var studentId = Guid.NewGuid();
+        await CreateStudentUserAsync(db, studentId);
+        var (_, _, lesson, exercise) = await SeedExerciseGraphAsync(db);
+
+        // A second, unsolved exercise in the same lesson keeps the lesson in progress.
+        db.Exercises.Add(new Exercise
+        {
+            Id = Guid.NewGuid(),
+            LessonId = lesson.Id,
+            Title = "Multiply Two Numbers",
+            Description = "Read two integers and print their product.",
+            StarterCode = "a = int(input())\nb = int(input())",
+            SolutionCode = "a = int(input())\nb = int(input())\nprint(a * b)",
+            OrderIndex = 2,
+            IsDeleted = false,
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var request = new SubmitExerciseRequest(
+            Code: "a = int(input())\nb = int(input())\nprint(a + b)"
+        );
+
+        var response = await client.PostAsJsonAsync($"/api/v1/exercises/{exercise.Id}/submit", request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var verifyDb = await GetDbContextAsync();
+
+        var progress = await verifyDb.Progresses
+            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == lesson.Id);
+
+        progress.Should().NotBeNull();
+        progress!.Status.Should().Be(ProgressStatus.InProgress);
+        progress.CompletionPercentage.Should().Be(50.0m);
+
+        var lessonBonus = await verifyDb.PointsTransactions
+            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.Reason == $"lesson:{lesson.Id}");
+        lessonBonus.Should().BeNull("the lesson bonus is only awarded when every exercise is solved");
     }
 }
 

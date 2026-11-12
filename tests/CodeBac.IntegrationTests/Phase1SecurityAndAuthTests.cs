@@ -450,18 +450,12 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public TestEmailSender EmailSender { get; } = new();
     public TestTimeProvider TimeProvider { get; } = new(DateTimeOffset.UtcNow);
 
-    public CustomWebApplicationFactory()
-    {
-        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", "Host=localhost;Port=5432;Database=codebac_local;Username=postgres;Password=280306;");
-        Environment.SetEnvironmentVariable("Jwt__Key", "Integration_Test_Signing_Key_For_Jwt_Verification_Min_32_Bytes!");
-        Environment.SetEnvironmentVariable("Jwt__Issuer", "CodeBacApi");
-        Environment.SetEnvironmentVariable("Jwt__Audience", "CodeBacClient");
-    }
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureServices(services =>
         {
+            TestConfiguration.ApplyJwtFallback(services);
+
             var emailDescriptors = services.Where(d => d.ServiceType == typeof(IEmailSender)).ToList();
             foreach (var d in emailDescriptors) services.Remove(d);
             services.AddSingleton<IEmailSender>(EmailSender);
@@ -470,15 +464,6 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             foreach (var d in timeDescriptors) services.Remove(d);
             services.AddSingleton<TimeProvider>(TimeProvider);
         });
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        base.Dispose(disposing);
-        Environment.SetEnvironmentVariable("ConnectionStrings__DefaultConnection", null);
-        Environment.SetEnvironmentVariable("Jwt__Key", null);
-        Environment.SetEnvironmentVariable("Jwt__Issuer", null);
-        Environment.SetEnvironmentVariable("Jwt__Audience", null);
     }
 }
 

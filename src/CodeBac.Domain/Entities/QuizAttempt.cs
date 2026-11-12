@@ -1,4 +1,5 @@
 using CodeBac.Domain.Common;
+using CodeBac.Domain.Enums;
 
 namespace CodeBac.Domain.Entities;
 
@@ -7,8 +8,17 @@ public class QuizAttempt : BaseEntity
     public Guid StudentId { get; set; }
     public Guid QuizId { get; set; }
     public decimal Score { get; set; }
+    public QuizAttemptStatus Status { get; set; } = QuizAttemptStatus.InProgress;
+    public int AttemptNumber { get; set; } = 1;
+    public int MaxScore { get; set; }
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public DateTime? SubmittedAt { get; set; }
+
+    /// <summary>
+    /// Mastery tier captured on Attempt 1 and copied forward to later attempts
+    /// (anti-gaming lock per ADR Q3.6).
+    /// </summary>
+    public string? MasteryTier { get; set; }
 
     // Navigation
     public User Student { get; set; } = null!;

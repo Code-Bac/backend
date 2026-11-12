@@ -52,6 +52,7 @@ builder.Services.AddCorsPolicies(builder.Configuration);
 
 // ── Application Layer ──────────────────────────────────────────────
 builder.Services.AddApplication();
+builder.Services.AddAssessmentOptions(builder.Configuration);
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();

@@ -32,7 +32,7 @@ public class ExceptionHandlingMiddleware
         catch (AppException ex)
         {
             _logger.LogWarning("Handled application exception: {ErrorCode} - {Message}", ex.ErrorCode, ex.Message);
-            await WriteProblemDetailsAsync(context, ex.StatusCode, ex.ErrorCode, ex.Message);
+            await WriteProblemDetailsAsync(context, ex.StatusCode, ex.ErrorCode, ex.Message, ex.Details);
         }
         catch (Exception ex)
         {
@@ -41,19 +41,32 @@ public class ExceptionHandlingMiddleware
         }
     }
 
-    private static async Task WriteProblemDetailsAsync(HttpContext context, int statusCode, string title, string detail)
+    private static async Task WriteProblemDetailsAsync(
+        HttpContext context,
+        int statusCode,
+        string title,
+        string detail,
+        IReadOnlyDictionary<string, object?>? extensions = null)
     {
         context.Response.ContentType = "application/problem+json";
         context.Response.StatusCode = statusCode;
 
-        var problem = new
+        var problem = new Dictionary<string, object?>
         {
-            type = "https://tools.ietf.org/html/rfc7807",
-            title,
-            status = statusCode,
-            detail,
-            instance = context.Request.Path.ToString()
+            ["type"] = "https://tools.ietf.org/html/rfc7807",
+            ["title"] = title,
+            ["status"] = statusCode,
+            ["detail"] = detail,
+            ["instance"] = context.Request.Path.ToString()
         };
+
+        if (extensions is not null)
+        {
+            foreach (var (key, value) in extensions)
+            {
+                problem[key] = value;
+            }
+        }
 
         await context.Response.WriteAsync(JsonSerializer.Serialize(problem));
     }

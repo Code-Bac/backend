@@ -85,8 +85,12 @@ public class QuizAttemptConfiguration : IEntityTypeConfiguration<QuizAttempt>
         e.Property(x => x.StudentId).HasColumnName("student_id");
         e.Property(x => x.QuizId).HasColumnName("quiz_id");
         e.Property(x => x.Score).HasColumnName("score");
+        e.Property(x => x.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(20);
+        e.Property(x => x.AttemptNumber).HasColumnName("attempt_number");
+        e.Property(x => x.MaxScore).HasColumnName("max_score");
         e.Property(x => x.StartedAt).HasColumnName("started_at");
         e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
+        e.Property(x => x.MasteryTier).HasColumnName("mastery_tier").HasMaxLength(50);
         e.HasIndex(x => new { x.StudentId, x.QuizId, x.SubmittedAt });
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
@@ -106,6 +110,9 @@ public class QuizAnswerConfiguration : IEntityTypeConfiguration<QuizAnswer>
         e.Property(x => x.QuestionId).HasColumnName("question_id");
         e.Property(x => x.SelectedOptionId).HasColumnName("selected_option_id");
         e.Property(x => x.IsCorrect).HasColumnName("is_correct");
+        e.HasIndex(x => new { x.AttemptId, x.QuestionId })
+            .HasDatabaseName("UX_QUIZ_ANSWERS_attempt_question")
+            .IsUnique();
         e.HasOne(x => x.Attempt).WithMany(x => x.Answers)
             .HasForeignKey(x => x.AttemptId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.Question).WithMany()

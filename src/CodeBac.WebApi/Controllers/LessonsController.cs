@@ -6,6 +6,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -196,20 +197,8 @@ public class LessonsController : ControllerBase
         int pointsAwarded = 0;
         if (dto.Status == ProgressStatus.Completed)
         {
-            // Atomically award 10 lesson points via ON CONFLICT DO NOTHING
-            var rows = await _db.Database.ExecuteSqlRawAsync(@"
-                INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
-                VALUES ({0}, {1}, 10, {2}, {3})
-                ON CONFLICT (student_id, reason) DO NOTHING;",
-                Guid.NewGuid(), studentId, $"lesson:{id}", DateTime.UtcNow);
-
-            if (rows > 0)
-            {
-                pointsAwarded = 10;
-                await _db.Database.ExecuteSqlRawAsync(@"
-                    UPDATE ""STUDENT_PROFILES"" SET total_points = total_points + 10 WHERE student_id = {0};",
-                    studentId);
-            }
+            pointsAwarded = await LessonCompletionService.AwardLessonBonusAsync(
+                _db, studentId, id, DateTime.UtcNow);
         }
 
         await tx.CommitAsync();

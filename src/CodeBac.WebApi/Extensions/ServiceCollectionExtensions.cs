@@ -1,4 +1,5 @@
 using System.Text;
+using CodeBac.Application.Options;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -53,6 +54,16 @@ public static class ServiceCollectionExtensions
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key))
                 };
             });
+
+        return services;
+    }
+
+    public static IServiceCollection AddAssessmentOptions(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddOptions<AssessmentOptions>()
+            .Bind(config.GetSection(AssessmentOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         return services;
     }
