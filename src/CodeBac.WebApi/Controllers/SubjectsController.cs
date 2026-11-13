@@ -30,7 +30,7 @@ public class SubjectsController : ControllerBase
 
     // GET /api/v1/subjects
     [HttpGet]
-    public async Task<ActionResult<List<SubjectDto>>> GetSubjects()
+    public async Task<ActionResult<List<SubjectDto>>> GetSubjects(CancellationToken ct)
     {
         var studentId = _currentUser.UserId;
         var isStudent = _currentUser.IsAuthenticated &&
@@ -58,7 +58,7 @@ public class SubjectsController : ControllerBase
                                     !p.Lesson.Unit.IsDeleted)
                     : 0
             })
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var result = subjects.Select(s => new SubjectDto(
             s.Id,
@@ -77,11 +77,11 @@ public class SubjectsController : ControllerBase
 
     // GET /api/v1/subjects/{id}/units
     [HttpGet("{id:guid}/units")]
-    public async Task<ActionResult<List<UnitDto>>> GetSubjectUnits(Guid id)
+    public async Task<ActionResult<List<UnitDto>>> GetSubjectUnits(Guid id, CancellationToken ct)
     {
         var subjectExists = await _db.Subjects
             .AsNoTracking()
-            .AnyAsync(s => s.Id == id && !s.IsDeleted);
+            .AnyAsync(s => s.Id == id && !s.IsDeleted, ct);
 
         if (!subjectExists)
         {
@@ -121,7 +121,7 @@ public class SubjectsController : ControllerBase
                     ))
                     .ToList()
             ))
-            .ToListAsync();
+            .ToListAsync(ct);
 
         return Ok(units);
     }

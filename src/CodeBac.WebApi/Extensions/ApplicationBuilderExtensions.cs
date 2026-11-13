@@ -11,6 +11,8 @@ public static class ApplicationBuilderExtensions
         app.UseHttpsRedirection();
         app.UseAuthentication();
         app.UseAuthorization();
+        // Must run after authentication so user-keyed policies can partition correctly.
+        app.UseRateLimiter();
 
         return app;
     }

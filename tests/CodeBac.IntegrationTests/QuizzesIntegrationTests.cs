@@ -396,4 +396,294 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
         var forbidden = await otherClient.GetAsync($"/api/v1/quizzes/{quiz.Id}/attempts/{started.AttemptId}");
         forbidden.StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
+
+    // ── Submit / grading (Sprint 4.2) ──────────────────────────────────
+
+    private static async Task<Dictionary<Guid, Guid>> GetCorrectOptionsAsync(
+        CodeBacDbContext db, IEnumerable<Guid> questionIds)
+    {
+        var ids = questionIds.ToList();
+        return await db.AnswerOptions
+            .Where(o => ids.Contains(o.QuestionId) && o.IsCorrect)
+            .ToDictionaryAsync(o => o.QuestionId, o => o.Id);
+    }
+
+    private static QuizSubmitRequest BuildSubmitBody(IEnumerable<(Guid QuestionId, Guid? SelectedOptionId)> answers) =>
+        new(answers.Select(a => new QuizSubmittedAnswerDto(a.QuestionId, a.SelectedOptionId)).ToList());
+
+    [Fact]
+    public async Task SubmitQuiz_WhenAllCorrect_GradesFullScore_AwardsPointsOnce_AndRejectsResubmission()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateStudentAsync(db, Guid.NewGuid());
+        var (_, quiz, _) = await CreateQuizAsync(db); // adaptive: 3 Easy + 2 Medium → max 19
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var start = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
+        start.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await start.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
+
+        var allocated = await db.QuizAnswers
+            .Where(a => a.AttemptId == started!.AttemptId)
+            .Select(a => a.QuestionId)
+            .ToListAsync();
+        var correctOptions = await GetCorrectOptionsAsync(db, allocated);
+
+        var submit = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started!.AttemptId}/submit",
+            BuildSubmitBody(allocated.Select(q => (q, (Guid?)correctOptions[q]))),
+            TestJson.Options);
+        submit.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var result = await submit.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
+        result.Should().NotBeNull();
+        result!.Status.Should().Be("Submitted");
+        result.Score.Should().Be(started.MaxScore);
+        result.MaxScore.Should().Be(19);
+        result.CorrectCount.Should().Be(QuestionsPerAttempt);
+        result.PointsAwarded.Should().Be(19);
+        result.Feedback.Should().HaveCount(QuestionsPerAttempt);
+        result.Feedback.Should().OnlyContain(f => f.IsCorrect && f.CorrectOptionId != null);
+
+        var attempt = await db.QuizAttempts.SingleAsync(a => a.Id == started.AttemptId);
+        attempt.Status.Should().Be(QuizAttemptStatus.Submitted);
+        attempt.SubmittedAt.Should().NotBeNull();
+        attempt.Score.Should().Be(19);
+
+        var answers = await db.QuizAnswers
+            .AsNoTracking()
+            .Where(a => a.AttemptId == started.AttemptId)
+            .ToListAsync();
+        answers.Should().OnlyContain(a => a.IsCorrect && a.SelectedOptionId == correctOptions[a.QuestionId]);
+
+        var ledger = await db.PointsTransactions
+            .Where(p => p.StudentId == studentId && p.Reason.StartsWith($"quizq:{quiz.Id}:"))
+            .ToListAsync();
+        ledger.Should().HaveCount(QuestionsPerAttempt);
+        ledger.Sum(p => p.Points).Should().Be(19);
+
+        var profile = await db.StudentProfiles
+            .AsNoTracking()
+            .SingleAsync(p => p.StudentId == studentId);
+        profile.TotalPoints.Should().Be(19);
+
+        var resubmit = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started.AttemptId}/submit",
+            BuildSubmitBody(allocated.Select(q => (q, (Guid?)correctOptions[q]))),
+            TestJson.Options);
+        resubmit.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var problem = await ReadProblemAsync(resubmit);
+        problem.RootElement.GetProperty("title").GetString().Should().Be("ATTEMPT_ALREADY_SUBMITTED");
+    }
+
+    [Fact]
+    public async Task SubmitQuiz_WhenSameQuestionsRetriedInSecondAttempt_DoesNotReawardPoints()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateStudentAsync(db, Guid.NewGuid());
+        // Small bank → curated (non-adaptive) path; attempt 2 repeats the same 5 questions.
+        var (_, quiz, _) = await CreateQuizAsync(db, easy: 2, medium: 2, hard: 2);
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var first = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
+        var firstAttempt = await first.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
+        var firstQuestions = await db.QuizAnswers
+            .Where(a => a.AttemptId == firstAttempt!.AttemptId)
+            .Select(a => a.QuestionId)
+            .ToListAsync();
+
+        var correctOptions = await GetCorrectOptionsAsync(db, firstQuestions);
+
+        var firstSubmit = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{firstAttempt!.AttemptId}/submit",
+            BuildSubmitBody(firstQuestions.Select(q => (q, (Guid?)correctOptions[q]))),
+            TestJson.Options);
+        firstSubmit.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstResult = await firstSubmit.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
+        firstResult!.PointsAwarded.Should().Be(24); // 2*3 + 2*5 + 1*8
+
+        var second = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondAttempt = await second.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
+
+        var secondQuestions = await db.QuizAnswers
+            .Where(a => a.AttemptId == secondAttempt!.AttemptId)
+            .Select(a => a.QuestionId)
+            .ToListAsync();
+        secondQuestions.Should().BeEquivalentTo(firstQuestions, "the curated bank is exhausted after one attempt");
+
+        var secondSubmit = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{secondAttempt!.AttemptId}/submit",
+            BuildSubmitBody(secondQuestions.Select(q => (q, (Guid?)correctOptions[q]))),
+            TestJson.Options);
+        secondSubmit.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondResult = await secondSubmit.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
+
+        secondResult!.Score.Should().Be(24);
+        secondResult!.PointsAwarded.Should().Be(0, "points are awarded once per (student, question)");
+
+        var profile = await db.StudentProfiles
+            .AsNoTracking()
+            .SingleAsync(p => p.StudentId == studentId);
+        profile.TotalPoints.Should().Be(24);
+
+        var ledger = await db.PointsTransactions
+            .Where(p => p.StudentId == studentId && p.Reason.StartsWith($"quizq:{quiz.Id}:"))
+            .ToListAsync();
+        ledger.Should().HaveCount(firstQuestions.Count);
+    }
+
+    [Fact]
+    public async Task SubmitQuiz_WhenUnanswered_GradesAsIncorrect_ButStillCountsPointsForCorrectOnes()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateStudentAsync(db, Guid.NewGuid());
+        var (_, quiz, _) = await CreateQuizAsync(db);
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var start = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
+        var started = await start.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
+
+        var allocated = await db.QuizAnswers
+            .Where(a => a.AttemptId == started!.AttemptId)
+            .ToListAsync();
+        var correctOptions = await GetCorrectOptionsAsync(db, allocated.Select(a => a.QuestionId));
+
+        // Answer only the first allocated question correctly.
+        var target = allocated[0];
+        var targetPoints = db.Questions.Where(q => q.Id == target.QuestionId)
+            .Select(q => q.Difficulty).Single() == "Easy" ? 3 : 5;
+
+        var submit = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started!.AttemptId}/submit",
+            BuildSubmitBody([(target.QuestionId, (Guid?)correctOptions[target.QuestionId])]),
+            TestJson.Options);
+        submit.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var result = await submit.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
+        result!.CorrectCount.Should().Be(1);
+        result.Score.Should().Be(targetPoints);
+        result.Feedback.Should().HaveCount(allocated.Count);
+        result.Feedback.Count(f => f.SelectedOptionId == null && !f.IsCorrect)
+            .Should().Be(allocated.Count - 1, "unanswered questions are graded as incorrect");
+
+        var answers = await db.QuizAnswers
+            .AsNoTracking()
+            .Where(a => a.AttemptId == started.AttemptId)
+            .ToListAsync();
+        answers.Single(a => a.QuestionId == target.QuestionId).IsCorrect.Should().BeTrue();
+        answers.Where(a => a.QuestionId != target.QuestionId)
+            .Should().OnlyContain(a => !a.IsCorrect && a.SelectedOptionId == null);
+    }
+
+    [Fact]
+    public async Task SubmitQuiz_WhenExpired_Returns409_AndConsumesSlot()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateStudentAsync(db, Guid.NewGuid());
+        var (_, quiz, _) = await CreateQuizAsync(db);
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var stale = new QuizAttempt
+        {
+            Id = Guid.NewGuid(),
+            StudentId = studentId,
+            QuizId = quiz.Id,
+            Status = QuizAttemptStatus.InProgress,
+            AttemptNumber = 1,
+            MaxScore = 19,
+            MasteryTier = "Foundational",
+            StartedAt = DateTime.UtcNow.AddMinutes(-30),
+            CreatedAt = DateTime.UtcNow.AddMinutes(-30)
+        };
+        db.QuizAttempts.Add(stale);
+        await db.SaveChangesAsync();
+
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{stale.Id}/submit",
+            BuildSubmitBody([]),
+            TestJson.Options);
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        using var problem = await ReadProblemAsync(response);
+        problem.RootElement.GetProperty("title").GetString().Should().Be("ATTEMPT_EXPIRED");
+
+        await db.Entry(stale).ReloadAsync();
+        stale.Status.Should().Be(QuizAttemptStatus.Expired);
+        stale.SubmittedAt.Should().NotBeNull();
+        stale.Score.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SubmitQuiz_WhenForeignAttempt_Returns404_NotEnumerable()
+    {
+        await using var db = GetDbContext();
+        var owner = await CreateStudentAsync(db, Guid.NewGuid());
+        var attacker = await CreateStudentAsync(db, Guid.NewGuid());
+        var (_, quiz, _) = await CreateQuizAsync(db);
+        var ownerClient = _factory.CreateAuthenticatedClient(owner);
+        var attackerClient = _factory.CreateAuthenticatedClient(attacker);
+
+        var start = await ownerClient.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
+        var started = await start.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
+
+        var response = await attackerClient.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started!.AttemptId}/submit",
+            BuildSubmitBody([]),
+            TestJson.Options);
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task SubmitQuiz_WithInvalidPayload_Returns400_WithErrorCode()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateStudentAsync(db, Guid.NewGuid());
+        var (_, quiz, _) = await CreateQuizAsync(db);
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var start = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
+        var started = await start.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
+
+        var allocated = await db.QuizAnswers
+            .Where(a => a.AttemptId == started!.AttemptId)
+            .Select(a => a.QuestionId)
+            .ToListAsync();
+        var correctOptions = await GetCorrectOptionsAsync(db, allocated);
+
+        // Duplicate answer for the same question.
+        var duplicate = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started!.AttemptId}/submit",
+            BuildSubmitBody([(allocated[0], (Guid?)correctOptions[allocated[0]]), (allocated[0], (Guid?)correctOptions[allocated[0]])]),
+            TestJson.Options);
+        duplicate.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var problem = await ReadProblemAsync(duplicate))
+            problem.RootElement.GetProperty("title").GetString().Should().Be("DUPLICATE_ANSWER");
+
+        // Question that is not part of the attempt.
+        var foreignQuestionId = (await db.Questions
+            .Where(q => q.LessonId == quiz.LessonId && !allocated.Contains(q.Id))
+            .Select(q => q.Id)
+            .FirstAsync());
+        var notInAttempt = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started.AttemptId}/submit",
+            BuildSubmitBody([(foreignQuestionId, (Guid?)null)]),
+            TestJson.Options);
+        notInAttempt.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var problem = await ReadProblemAsync(notInAttempt))
+            problem.RootElement.GetProperty("title").GetString().Should().Be("QUESTION_NOT_IN_ATTEMPT");
+
+        // Option that belongs to a different question.
+        var wrongOption = await db.AnswerOptions
+            .Where(o => o.QuestionId == allocated[1])
+            .Select(o => o.Id)
+            .FirstAsync();
+        var invalidOption = await client.PostAsJsonAsync(
+            $"/api/v1/quizzes/{quiz.Id}/attempts/{started.AttemptId}/submit",
+            BuildSubmitBody([(allocated[0], (Guid?)wrongOption)]),
+            TestJson.Options);
+        invalidOption.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using (var problem = await ReadProblemAsync(invalidOption))
+            problem.RootElement.GetProperty("title").GetString().Should().Be("INVALID_OPTION");
+    }
 }

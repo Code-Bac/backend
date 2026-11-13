@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -50,25 +51,34 @@ public class AiServiceClient : IAiService
         var baseUrl = _config["AiService:BaseUrl"];
         if (string.IsNullOrWhiteSpace(baseUrl))
         {
-            return "Good job attempting the problem! Keep practicing structured programming constructs.";
+            // The AI service is not configured: fail fast and permanently rather than
+            // burning the retry budget on a configuration gap.
+            return "AI feedback is unavailable.";
         }
 
+        // Communication failures THROW so the AiFeedbackWorker's claim/lease/retry machinery
+        // can retry with backoff instead of committing a placeholder as final feedback.
         try
         {
             var payload = new { code, description = exerciseDescription };
             var response = await _http.PostAsJsonAsync("/internal/v1/code-feedback", payload, ct);
             if (!response.IsSuccessStatusCode)
             {
-                return "AI feedback is temporarily unavailable.";
+                _logger.LogWarning("AI code-feedback endpoint returned {StatusCode}", response.StatusCode);
+                throw new ServiceUnavailableException("AI feedback service failed.", "AI_FEEDBACK_UNAVAILABLE");
             }
 
             var result = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(cancellationToken: ct);
             return result?.GetValueOrDefault("feedback") ?? "Feedback generated.";
         }
+        catch (ServiceUnavailableException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to get AI code feedback.");
-            return "AI feedback is temporarily unavailable.";
+            throw new ServiceUnavailableException("AI feedback service unreachable.", "AI_FEEDBACK_UNAVAILABLE");
         }
     }
 }

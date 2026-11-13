@@ -5,6 +5,7 @@ using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
+using CodeBac.WebApi.Support;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -50,6 +51,9 @@ builder.Services.AddIdentityServices(builder.Configuration);
 // ── CORS ───────────────────────────────────────────────────────────
 builder.Services.AddCorsPolicies(builder.Configuration);
 
+// ── Rate Limiting ──────────────────────────────────────────────────
+builder.Services.AddRateLimitingPolicies();
+
 // ── Application Layer ──────────────────────────────────────────────
 builder.Services.AddApplication();
 builder.Services.AddAssessmentOptions(builder.Configuration);
@@ -60,6 +64,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
+builder.Services.AddScoped<IWeakTopicService, WeakTopicService>();
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
 builder.Services.AddSingleton<IAiFeedbackQueue, AiFeedbackQueue>();
 builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
@@ -99,6 +104,12 @@ var app = builder.Build();
 
 // ── Middleware Pipeline ────────────────────────────────────────────
 app.UseCodeBacMiddleware();
+
+// Sprint 6: development-only sample curriculum so the API is explorable on first run.
+if (app.Environment.IsDevelopment())
+{
+    await DevelopmentDataSeeder.SeedAsync(app.Services);
+}
 
 if (app.Environment.IsDevelopment())
 {

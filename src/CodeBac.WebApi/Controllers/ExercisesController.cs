@@ -113,6 +113,73 @@ public class ExercisesController : ControllerBase
         return Ok(new ReferenceSolutionDto(exercise.Id, exercise.SolutionCode));
     }
 
+    // POST /api/v1/exercises/{id}/hints
+    // Socratic hint allocator (Task BE-10): hint 1 on first request, hint 2 on the second,
+    // 409 afterwards. Consumption is logged in AI_INTERACTIONS and drives the counter.
+    [HttpPost("{id:guid}/hints")]
+    public async Task<ActionResult<HintResponseDto>> RequestHint(Guid id, CancellationToken ct)
+    {
+        const int MaxHints = 2;
+
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        var exercise = await _db.Exercises
+            .AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == id && !e.IsDeleted, ct);
+
+        if (exercise == null)
+        {
+            throw new NotFoundException("Exercise", id);
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+        // Advisory lock keeps concurrent hint requests from both consuming hint slot N.
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('hint:' || {studentId} || ':' || {id}));", ct);
+
+        var consumed = await _db.AiInteractions
+            .CountAsync(i => i.StudentId == studentId && i.Prompt == HintRequestPrompt(id), ct);
+
+        if (consumed >= MaxHints)
+        {
+            throw new ConflictException(
+                $"Maximum {MaxHints} hints reached for this exercise.",
+                "HINT_LIMIT_REACHED",
+                new Dictionary<string, object?> { ["hintsUsed"] = consumed, ["maxHints"] = MaxHints });
+        }
+
+        var nextNumber = consumed + 1;
+        var hint = await _db.Hints
+            .AsNoTracking()
+            .FirstOrDefaultAsync(h => h.ExerciseId == id && h.HintNumber == nextNumber, ct);
+
+        if (hint == null)
+        {
+            throw new NotFoundException("Hint", $"{id}#{nextNumber}");
+        }
+
+        _db.AiInteractions.Add(new AiInteraction
+        {
+            StudentId = studentId,
+            LessonId = exercise.LessonId,
+            Prompt = HintRequestPrompt(id),
+            Response = hint.Content,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return Ok(new HintResponseDto(nextNumber, hint.Content, MaxHints - nextNumber));
+    }
+
+    private static string HintRequestPrompt(Guid exerciseId) => $"HINT_REQUEST:{exerciseId}";
+
     [HttpPost("{id:guid}/submit")]
     public async Task<ActionResult<SubmissionResultDto>> SubmitExercise(Guid id, [FromBody] SubmitExerciseRequest request, CancellationToken ct)
     {
@@ -323,7 +390,9 @@ public class ExercisesController : ControllerBase
             if (sub.Status != SubmissionStatus.Pending)
             {
                 await tx.RollbackAsync(ct);
-                var storedRemaining = Math.Max(0, 5 - (sub.AttemptNumber ?? 0));
+                var storedConsumed = await _db.ExerciseSubmissions
+                    .CountAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.AttemptNumber != null, ct);
+                var storedRemaining = Math.Max(0, 5 - storedConsumed);
                 return Ok(new SubmissionResultDto(
                     SubmissionId: sub.Id,
                     AttemptNumber: sub.AttemptNumber,

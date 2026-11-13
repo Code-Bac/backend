@@ -339,6 +339,231 @@ public class QuizzesController : ControllerBase
             questions));
     }
 
+    // POST /api/v1/quizzes/{id}/attempts/{attemptId}/submit
+    [HttpPost("{id:guid}/attempts/{attemptId:guid}/submit")]
+    [Authorize(Roles = "student")]
+    public async Task<ActionResult<QuizSubmissionResultDto>> SubmitQuiz(
+        Guid id, Guid attemptId, [FromBody] QuizSubmitRequest request, CancellationToken ct)
+    {
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        var quiz = await _db.Quizzes
+            .AsNoTracking()
+            .FirstOrDefaultAsync(q => q.Id == id, ct);
+
+        if (quiz is null)
+        {
+            throw new NotFoundException("Quiz", id);
+        }
+
+        var now = UtcNow;
+        var durationMinutes = _options.Quiz.DurationMinutes;
+        var graceMinutes = _options.Quiz.GracePeriodMinutes;
+        var maxAttempts = quiz.MaxAttempts > 0 ? quiz.MaxAttempts : _options.Quiz.MaxAttempts;
+
+        QuizSubmissionResultDto result;
+
+        // Same advisory-locked transaction as StartQuiz: concurrent submit/expiry
+        // transitions on one attempt are serialized per (student, quiz).
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext('quiz:' || {studentId} || ':' || {id}));", ct);
+
+            // Ownership mismatch is reported as 404 so attempts are not enumerable.
+            var attempt = await _db.QuizAttempts
+                .FirstOrDefaultAsync(
+                    a => a.Id == attemptId && a.QuizId == id && a.StudentId == studentId,
+                    ct);
+
+            if (attempt is null)
+            {
+                throw new NotFoundException("Quiz attempt", attemptId);
+            }
+
+            if (attempt.Status == QuizAttemptStatus.Submitted)
+            {
+                throw new ConflictException(
+                    "This attempt has already been submitted.",
+                    "ATTEMPT_ALREADY_SUBMITTED",
+                    new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
+            }
+
+            var expiresAt = attempt.StartedAt.AddMinutes(durationMinutes + graceMinutes);
+            if (attempt.Status == QuizAttemptStatus.Expired || now > expiresAt)
+            {
+                // Durable expiry: the consumed slot is committed *before* the 409 is written.
+                if (attempt.Status != QuizAttemptStatus.Expired)
+                {
+                    attempt.Status = QuizAttemptStatus.Expired;
+                    attempt.SubmittedAt = now;
+                    attempt.Score = 0;
+                    await _db.SaveChangesAsync(ct);
+                    await tx.CommitAsync(ct);
+
+                    _logger.LogInformation(
+                        "Quiz attempt {AttemptId} expired during submit at {ExpiresAt}.",
+                        attempt.Id, expiresAt);
+                }
+
+                throw new ConflictException(
+                    "The attempt has expired and was submitted automatically.",
+                    "ATTEMPT_EXPIRED",
+                    new Dictionary<string, object?>
+                    {
+                        ["attemptId"] = attempt.Id,
+                        ["expiredAt"] = expiresAt
+                    });
+            }
+
+            // Allocated placeholder rows with everything needed for grading.
+            var allocated = await _db.QuizAnswers
+                .Include(a => a.Question)
+                    .ThenInclude(q => q.Options)
+                .Where(a => a.AttemptId == attemptId)
+                .ToListAsync(ct);
+
+            if (allocated.Count == 0)
+            {
+                throw new ConflictException(
+                    "No questions were allocated for this attempt.",
+                    "QUIZ_BANK_EMPTY");
+            }
+
+            // Payload validation: one entry per question, every question allocated,
+            // every selected option belonging to its question.
+            var submittedByQuestion = new Dictionary<Guid, Guid?>();
+            foreach (var answer in request.Answers ?? [])
+            {
+                if (!submittedByQuestion.TryAdd(answer.QuestionId, answer.SelectedOptionId))
+                {
+                    throw new AppException(
+                        $"Duplicate answer for question '{answer.QuestionId}'.",
+                        "DUPLICATE_ANSWER",
+                        400);
+                }
+            }
+
+            foreach (var questionId in submittedByQuestion.Keys)
+            {
+                if (allocated.All(a => a.QuestionId != questionId))
+                {
+                    throw new AppException(
+                        $"Question '{questionId}' is not part of this attempt.",
+                        "QUESTION_NOT_IN_ATTEMPT",
+                        400);
+                }
+            }
+
+            // ── Grading ───────────────────────────────────────────────
+            var feedback = new List<QuizQuestionFeedbackDto>(allocated.Count);
+            var earnedByQuestion = new Dictionary<Guid, int>();
+            int correctCount = 0;
+            int score = 0;
+
+            foreach (var row in allocated.OrderBy(a => DifficultyRank(NormalizeDifficulty(a.Question.Difficulty)))
+                         .ThenBy(a => a.QuestionId))
+            {
+                submittedByQuestion.TryGetValue(row.QuestionId, out var selectedOptionId);
+
+                if (selectedOptionId.HasValue &&
+                    row.Question.Options.All(o => o.Id != selectedOptionId.Value))
+                {
+                    throw new AppException(
+                        $"Selected option does not belong to question '{row.QuestionId}'.",
+                        "INVALID_OPTION",
+                        400);
+                }
+
+                var isCorrect = selectedOptionId.HasValue &&
+                                row.Question.Options.Any(o => o.Id == selectedOptionId.Value && o.IsCorrect);
+                var correctOptionId = row.Question.Options.FirstOrDefault(o => o.IsCorrect)?.Id;
+                var pointsPossible = _options.Quiz.GetPoints(NormalizeDifficulty(row.Question.Difficulty));
+                var pointsEarned = isCorrect ? pointsPossible : 0;
+
+                row.SelectedOptionId = selectedOptionId;
+                row.IsCorrect = isCorrect;
+
+                if (isCorrect)
+                {
+                    correctCount++;
+                    score += pointsPossible;
+                    earnedByQuestion[row.QuestionId] = pointsPossible;
+                }
+
+                feedback.Add(new QuizQuestionFeedbackDto(
+                    row.QuestionId,
+                    row.Question.QuestionText,
+                    selectedOptionId,
+                    correctOptionId,
+                    isCorrect,
+                    pointsEarned,
+                    pointsPossible,
+                    row.Question.Explanation));
+            }
+
+            attempt.Score = score;
+            attempt.Status = QuizAttemptStatus.Submitted;
+            attempt.SubmittedAt = now;
+
+            await _db.SaveChangesAsync(ct);
+
+            // ── Points: once per (student, question) via the ledger's
+            //    UNIQUE (student_id, reason) constraint — re-attempts never re-award.
+            int pointsAwarded = 0;
+            foreach (var (questionId, points) in earnedByQuestion)
+            {
+                var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                    INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
+                    VALUES ({Guid.NewGuid()}, {studentId}, {points}, {"quizq:" + id + ":" + questionId}, {now})
+                    ON CONFLICT (student_id, reason) DO NOTHING;", ct);
+
+                pointsAwarded += rowsInserted * points;
+            }
+
+            if (pointsAwarded > 0)
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                    UPDATE ""STUDENT_PROFILES""
+                    SET total_points = total_points + {pointsAwarded}
+                    WHERE student_id = {studentId};", ct);
+            }
+
+            await tx.CommitAsync(ct);
+
+            _logger.LogInformation(
+                "Submitted quiz attempt {AttemptId} for student {StudentId} on quiz {QuizId}: score {Score}/{MaxScore}, correct {CorrectCount}/{Total}, points {PointsAwarded}.",
+                attempt.Id, studentId, id, score, attempt.MaxScore, correctCount, allocated.Count, pointsAwarded);
+
+            result = new QuizSubmissionResultDto(
+                attempt.Id,
+                attempt.AttemptNumber,
+                attempt.Status.ToString(),
+                attempt.Score,
+                attempt.MaxScore,
+                correctCount,
+                pointsAwarded,
+                0,
+                feedback);
+        }
+
+        var consumedAttempts = await _db.QuizAttempts
+            .AsNoTracking()
+            .CountAsync(
+                a => a.StudentId == studentId
+                     && a.QuizId == id
+                     && (a.SubmittedAt != null || a.Status == QuizAttemptStatus.Expired),
+                ct);
+
+        var attemptsRemaining = Math.Max(0, maxAttempts - consumedAttempts);
+
+        return Ok(result with { AttemptsRemaining = attemptsRemaining });
+    }
+
     // ── Mastery tier ───────────────────────────────────────────────────
 
     /// <summary>

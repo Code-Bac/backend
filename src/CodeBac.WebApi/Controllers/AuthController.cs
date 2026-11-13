@@ -7,6 +7,7 @@ using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
@@ -110,11 +111,19 @@ public class AuthController : ControllerBase
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            var linkingRecord = await _db.ParentLinkingCodes
-                .FirstOrDefaultAsync(x => x.Code == dto.LinkingCode && !x.IsUsed, ct);
+            // Atomic claim: the conditional UPDATE ... WHERE NOT is_used guarantees exactly
+            // one concurrent registration can consume a code (a naive SELECT-then-set would
+            // let both pass and turn the loser into an ugly 500 from the unique constraint).
+            var claimed = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE ""PARENT_LINKING_CODES""
+                SET is_used = true, used_at = {DateTime.UtcNow}
+                WHERE code = {dto.LinkingCode} AND is_used = false;", ct);
 
-            if (linkingRecord == null)
+            if (claimed == 0)
                 return BadRequest(new { message = "Invalid or already-used linking code." });
+
+            var linkingRecord = await _db.ParentLinkingCodes
+                .SingleAsync(x => x.Code == dto.LinkingCode, ct);
 
             var appUser = new AppUser
             {
@@ -148,9 +157,6 @@ public class AuthController : ControllerBase
             };
             _db.ParentStudentRelationships.Add(relationship);
 
-            linkingRecord.IsUsed = true;
-            linkingRecord.UsedAt = DateTime.UtcNow;
-
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
@@ -170,7 +176,7 @@ public class AuthController : ControllerBase
     }
 
     // POST /api/v1/auth/resend-confirmation
-    // TODO: Apply rate limiter policy named "auth" (Task 2.6)
+    [EnableRateLimiting("auth-resend")] // anti email-bombing (closes the Task 2.6 TODO)
     [HttpPost("resend-confirmation")]
     public async Task<IActionResult> ResendConfirmation([FromBody] ResendConfirmationDto dto, CancellationToken ct)
     {
@@ -191,6 +197,7 @@ public class AuthController : ControllerBase
     }
 
     // POST /api/v1/auth/login
+    [EnableRateLimiting("auth-ip")]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginDto dto, CancellationToken ct)
     {
@@ -206,50 +213,66 @@ public class AuthController : ControllerBase
         if (!result.Succeeded)
             return Unauthorized(new { message = "Invalid credentials." });
 
+        // CheckPasswordSignInAsync skips Identity's PreSignInCheck, so RequireConfirmedEmail
+        // is not enforced by it — enforce it explicitly (after the password check, so account
+        // state is never revealed without valid credentials). Identity's EmailConfirmed flag
+        // is the authoritative source: every confirmation path goes through UserManager.
+        if (!appUser.EmailConfirmed)
+            return Unauthorized(new { message = "Invalid credentials." });
+
+        // Update streak (students only) under an advisory lock: two concurrent logins must
+        // not double-increment the streak. The refresh-token row is written in the same
+        // transaction so both side effects of a login commit atomically.
         var roles = await _userManager.GetRolesAsync(appUser);
-
-        // Update streak (students only)
-        if (roles.Contains("Student"))
-        {
-            var streak = await _db.Streaks.FirstOrDefaultAsync(s => s.StudentId == appUser.Id, ct);
-            var today = GetCairoToday();
-
-            if (streak == null)
-            {
-                streak = new Streak { StudentId = appUser.Id, CurrentStreak = 1, LongestStreak = 1, LastLoginDate = today };
-                _db.Streaks.Add(streak);
-            }
-            else if (streak.LastLoginDate == today)
-            {
-                // same day, no-op
-            }
-            else if (streak.LastLoginDate == today.AddDays(-1))
-            {
-                streak.CurrentStreak++;
-                if (streak.CurrentStreak > streak.LongestStreak) streak.LongestStreak = streak.CurrentStreak;
-                streak.LastLoginDate = today;
-                streak.UpdatedAt = DateTime.UtcNow;
-            }
-            else
-            {
-                streak.CurrentStreak = 1;
-                streak.LastLoginDate = today;
-                streak.UpdatedAt = DateTime.UtcNow;
-            }
-        }
 
         var accessToken = _tokenService.GenerateAccessToken(appUser, roles);
         var rawRefreshToken = _tokenService.GenerateRefreshToken();
         var tokenHash = _tokenService.HashToken(rawRefreshToken);
 
-        _db.RefreshTokens.Add(new RefreshToken
+        await using (var streakTx = await _db.Database.BeginTransactionAsync(ct))
         {
-            UserId = appUser.Id,
-            TokenHash = tokenHash,
-            ExpiresAt = DateTime.UtcNow.AddDays(7)
-        });
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext('streak:' || {appUser.Id}));", ct);
 
-        await _db.SaveChangesAsync(ct);
+            if (roles.Contains("Student"))
+            {
+                var streak = await _db.Streaks.FirstOrDefaultAsync(s => s.StudentId == appUser.Id, ct);
+                var today = GetCairoToday();
+
+                if (streak == null)
+                {
+                    streak = new Streak { StudentId = appUser.Id, CurrentStreak = 1, LongestStreak = 1, LastLoginDate = today };
+                    _db.Streaks.Add(streak);
+                }
+                else if (streak.LastLoginDate == today)
+                {
+                    // same day, no-op
+                }
+                else if (streak.LastLoginDate == today.AddDays(-1))
+                {
+                    streak.CurrentStreak++;
+                    if (streak.CurrentStreak > streak.LongestStreak) streak.LongestStreak = streak.CurrentStreak;
+                    streak.LastLoginDate = today;
+                    streak.UpdatedAt = DateTime.UtcNow;
+                }
+                else
+                {
+                    streak.CurrentStreak = 1;
+                    streak.LastLoginDate = today;
+                    streak.UpdatedAt = DateTime.UtcNow;
+                }
+            }
+
+            _db.RefreshTokens.Add(new RefreshToken
+            {
+                UserId = appUser.Id,
+                TokenHash = tokenHash,
+                ExpiresAt = DateTime.UtcNow.AddDays(7)
+            });
+
+            await _db.SaveChangesAsync(ct);
+            await streakTx.CommitAsync(ct);
+        }
 
         Response.Cookies.Append("refresh_token", rawRefreshToken, new CookieOptions
         {
@@ -281,6 +304,11 @@ public class AuthController : ControllerBase
 
         var appUser = await _userManager.FindByIdAsync(stored.UserId.ToString());
         if (appUser == null) return Unauthorized();
+
+        // Suspended accounts must not be able to keep rotating refresh tokens.
+        var refreshDomainUser = await _db.Users.FindAsync(new object[] { stored.UserId }, ct);
+        if (refreshDomainUser is { IsActive: false })
+            return Unauthorized(new { message = "Account is suspended." });
 
         var roles = await _userManager.GetRolesAsync(appUser);
         var newAccess = _tokenService.GenerateAccessToken(appUser, roles);
@@ -341,6 +369,7 @@ public class AuthController : ControllerBase
     }
 
     // POST /api/v1/auth/forgot-password
+    [EnableRateLimiting("auth-ip")]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto, CancellationToken ct)
     {

@@ -34,7 +34,7 @@ public class LessonsController : ControllerBase
 
     // GET /api/v1/lessons/{id}
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<LessonDetailDto>> GetLesson(Guid id)
+    public async Task<ActionResult<LessonDetailDto>> GetLesson(Guid id, CancellationToken ct)
     {
         var lesson = await _db.Lessons
             .AsNoTracking()
@@ -43,7 +43,7 @@ public class LessonsController : ControllerBase
             .Include(l => l.Summaries.Where(s => !s.IsDeleted))
             .Include(l => l.GlossaryTerms)
                 .ThenInclude(gt => gt.Term)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(ct);
 
         if (lesson == null)
         {
@@ -86,11 +86,11 @@ public class LessonsController : ControllerBase
                 currentStatus = progress.Status;
             }
 
-            await _db.SaveChangesAsync();
+            await _db.SaveChangesAsync(ct);
         }
 
         var exerciseCount = await _db.Exercises
-            .CountAsync(e => e.LessonId == id && !e.IsDeleted);
+            .CountAsync(e => e.LessonId == id && !e.IsDeleted, ct);
 
         var videoResource = lesson.Resources
             .FirstOrDefault(r => string.Equals(r.ResourceType, "video", StringComparison.OrdinalIgnoreCase));
@@ -134,11 +134,11 @@ public class LessonsController : ControllerBase
     // PATCH /api/v1/lessons/{id}/progress
     [HttpPatch("{id:guid}/progress")]
     [Authorize(Roles = "student")]
-    public async Task<IActionResult> UpdateProgress(Guid id, [FromBody] ProgressUpdateDto dto)
+    public async Task<IActionResult> UpdateProgress(Guid id, [FromBody] ProgressUpdateDto dto, CancellationToken ct)
     {
         var lessonExists = await _db.Lessons
             .AsNoTracking()
-            .AnyAsync(l => l.Id == id && !l.IsDeleted);
+            .AnyAsync(l => l.Id == id && !l.IsDeleted, ct);
 
         if (!lessonExists)
         {
@@ -153,7 +153,7 @@ public class LessonsController : ControllerBase
 
         // Business Rule 1: Check if lesson has exercises
         var exerciseCount = await _db.Exercises
-            .CountAsync(e => e.LessonId == id && !e.IsDeleted);
+            .CountAsync(e => e.LessonId == id && !e.IsDeleted, ct);
 
         if (exerciseCount > 0)
         {
@@ -166,7 +166,7 @@ public class LessonsController : ControllerBase
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
 
         var progress = await _db.Progresses
-            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == id);
+            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == id, ct);
 
         if (progress == null)
         {
@@ -192,16 +192,16 @@ public class LessonsController : ControllerBase
             progress.LastAccessedAt = DateTime.UtcNow;
         }
 
-        await _db.SaveChangesAsync();
+        await _db.SaveChangesAsync(ct);
 
         int pointsAwarded = 0;
         if (dto.Status == ProgressStatus.Completed)
         {
             pointsAwarded = await LessonCompletionService.AwardLessonBonusAsync(
-                _db, studentId, id, DateTime.UtcNow);
+                _db, studentId, id, DateTime.UtcNow, ct);
         }
 
-        await tx.CommitAsync();
+        await tx.CommitAsync(ct);
 
         return Ok(new
         {

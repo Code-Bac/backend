@@ -2,11 +2,13 @@ using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CodeBac.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/code")]
+[EnableRateLimiting("code-run")] // 10 runs/min per student (spec BE-08)
 public class CodeController : ControllerBase
 {
     private readonly ICodeRunner _codeRunner;

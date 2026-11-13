@@ -28,7 +28,8 @@ public class GlossaryController : ControllerBase
     public async Task<ActionResult<PagedResult<GlossaryTermDto>>> GetGlossaryTerms(
         [FromQuery] string? search = null,
         [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20)
+        [FromQuery] int pageSize = 20,
+        CancellationToken ct = default)
     {
         // Strict pagination validation per ADR-009
         if (page < 1 || pageSize < 1)
@@ -58,7 +59,7 @@ public class GlossaryController : ControllerBase
                 EF.Functions.ILike(t.DefinitionEn, $"%{rawSearch}%"));
         }
 
-        var totalCount = await query.CountAsync();
+        var totalCount = await query.CountAsync(ct);
 
         var items = await query
             .OrderBy(t => t.TermEn)
@@ -71,7 +72,7 @@ public class GlossaryController : ControllerBase
                 t.DefinitionAr,
                 t.DefinitionEn
             ))
-            .ToListAsync();
+            .ToListAsync(ct);
 
         var result = new PagedResult<GlossaryTermDto>
         {

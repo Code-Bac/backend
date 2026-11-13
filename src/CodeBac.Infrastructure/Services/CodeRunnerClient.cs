@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace CodeBac.Infrastructure.Services;
@@ -11,12 +12,18 @@ public class CodeRunnerClient : ICodeRunner
 {
     private readonly HttpClient _http;
     private readonly IConfiguration _config;
+    private readonly IHostEnvironment _environment;
     private readonly ILogger<CodeRunnerClient> _logger;
 
-    public CodeRunnerClient(HttpClient http, IConfiguration config, ILogger<CodeRunnerClient> logger)
+    public CodeRunnerClient(
+        HttpClient http,
+        IConfiguration config,
+        IHostEnvironment environment,
+        ILogger<CodeRunnerClient> logger)
     {
         _http = http;
         _config = config;
+        _environment = environment;
         _logger = logger;
     }
 
@@ -27,6 +34,7 @@ public class CodeRunnerClient : ICodeRunner
 
         if (string.IsNullOrWhiteSpace(runnerUrl) || forceLocal)
         {
+            EnsureLocalExecutionAllowed();
             return await ExecuteLocallyAsync(request, ct);
         }
 
@@ -54,7 +62,9 @@ public class CodeRunnerClient : ICodeRunner
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "Remote code runner unreachable.");
-            if (_config.GetValue<bool>("Runner:EnableLocalFallback", true))
+            // SECURITY: the local path runs student code directly on the API host with no
+            // sandbox — it must never be reachable outside Development, even if opted into.
+            if (_environment.IsDevelopment() && _config.GetValue<bool>("Runner:EnableLocalFallback", false))
             {
                 _logger.LogInformation("Falling back to local execution engine.");
                 return await ExecuteLocallyAsync(request, ct);
@@ -62,6 +72,24 @@ public class CodeRunnerClient : ICodeRunner
 
             throw new ServiceUnavailableException("Execution engine unavailable.", "RUNNER_UNAVAILABLE");
         }
+    }
+
+    /// <summary>
+    /// Guards the un-sandboxed local execution path: student-supplied code runs as a host
+    /// process, so outside Development it is a remote-code-execution vector and is refused.
+    /// </summary>
+    private void EnsureLocalExecutionAllowed()
+    {
+        if (_environment.IsDevelopment())
+        {
+            return;
+        }
+
+        _logger.LogError(
+            "Local (in-process) code execution was requested outside Development; refusing. Configure Runner:BaseUrl to a sandboxed runner.");
+        throw new ServiceUnavailableException(
+            "The remote execution engine is not configured. Local execution is disabled outside Development.",
+            "RUNNER_UNAVAILABLE");
     }
 
     private static async Task<RunResult> ExecuteLocallyAsync(RunRequest request, CancellationToken ct)
