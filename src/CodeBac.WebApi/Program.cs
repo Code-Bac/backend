@@ -90,6 +90,7 @@ builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
 // ── Background Workers (Sprint 3) ──────────────────────────────────
 builder.Services.AddHostedService<SubmissionOrphanRecoveryWorker>();
 builder.Services.AddHostedService<AiFeedbackWorker>();
+builder.Services.AddHostedService<MockExamExpirationWorker>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>

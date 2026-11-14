@@ -479,6 +479,8 @@ public class ExercisesController : ControllerBase
                     {
                         profile.TotalPoints += 20;
                     }
+
+                    await MilestoneBadgeService.AwardMilestoneBadgesAsync(_db, studentId, DateTime.UtcNow, ct);
                 }
 
                 // Check lesson completion gating (Q1 option A: every exercise must be solved)

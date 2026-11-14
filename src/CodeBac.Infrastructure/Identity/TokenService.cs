@@ -27,7 +27,9 @@ public class TokenService
             new(JwtRegisteredClaimNames.Email, user.Email!),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
-        claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r)));
+        // Roles are stored title-case ("Student") in Identity, but [Authorize(Roles = "student")]
+        // matches claims ordinally — emit the claim lowercased so role gates work in production.
+        claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r.ToLowerInvariant())));
 
         var token = new JwtSecurityToken(
             issuer: _jwtOptions.Issuer,

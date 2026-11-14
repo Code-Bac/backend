@@ -531,6 +531,8 @@ public class QuizzesController : ControllerBase
                     UPDATE ""STUDENT_PROFILES""
                     SET total_points = total_points + {pointsAwarded}
                     WHERE student_id = {studentId};", ct);
+
+                await CodeBac.WebApi.Support.MilestoneBadgeService.AwardMilestoneBadgesAsync(_db, studentId, now, ct);
             }
 
             await tx.CommitAsync(ct);

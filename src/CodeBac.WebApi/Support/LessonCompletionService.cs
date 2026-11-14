@@ -41,6 +41,8 @@ public static class LessonCompletionService
             SET total_points = total_points + {LessonCompletionPoints}
             WHERE student_id = {studentId};", ct);
 
+        await MilestoneBadgeService.AwardMilestoneBadgesAsync(db, studentId, now, ct);
+
         return LessonCompletionPoints;
     }
 }

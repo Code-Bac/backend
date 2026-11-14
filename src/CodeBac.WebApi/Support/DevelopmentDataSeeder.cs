@@ -1,4 +1,5 @@
 using CodeBac.Domain.Entities;
+using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,6 +34,27 @@ public static class DevelopmentDataSeeder
             CreatedAt = DateTime.UtcNow
         };
         db.Subjects.Add(subject);
+
+        // Milestone badges (Task BE-16 thresholds) — guard on existence so re-seeding
+        // after partial data never duplicates badge definitions.
+        var existingBadges = await db.Badges
+            .Select(b => b.Title)
+            .ToListAsync();
+        foreach (var (threshold, title, level) in MilestoneBadgeService.Milestones)
+        {
+            if (!existingBadges.Contains(title))
+            {
+                db.Badges.Add(new Badge
+                {
+                    Id = Guid.NewGuid(),
+                    Title = title,
+                    Description = $"Awarded at {threshold} points.",
+                    Level = Enum.Parse<BadgeLevel>(level),
+                    PointsThreshold = threshold,
+                    CreatedAt = DateTime.UtcNow
+                });
+            }
+        }
 
         for (var unitIndex = 1; unitIndex <= 2; unitIndex++)
         {

@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Application.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -45,6 +46,40 @@ public class AiServiceClient : IAiService
             return new TutorResponse("The AI Tutor is temporarily taking a break. Please review the textbook lesson content.", new[] { "Textbook" });
         }
     }
+
+    public async Task<IReadOnlyList<GeneratedQuestionDto>> GenerateQuestionsAsync(
+        Guid lessonId, int count, string? difficulty, CancellationToken ct = default)
+    {
+        var baseUrl = _config["AiService:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            _logger.LogWarning("AI question generation requested but AiService:BaseUrl is not configured.");
+            return [];
+        }
+
+        try
+        {
+            var payload = new { lessonId, count, difficulty };
+            var response = await _http.PostAsJsonAsync("/internal/v1/generate-questions", payload, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("AI question generation returned {StatusCode}", response.StatusCode);
+                return [];
+            }
+
+            var result = await response.Content
+                .ReadFromJsonAsync<GenerationPayload>(cancellationToken: ct);
+
+            return result?.Questions ?? [];
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to generate questions via AI service.");
+            return [];
+        }
+    }
+
+    private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionDto> Questions);
 
     public async Task<string> GetCodeFeedbackAsync(string code, string exerciseDescription, CancellationToken ct = default)
     {
