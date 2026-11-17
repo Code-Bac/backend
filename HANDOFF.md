@@ -1,13 +1,14 @@
-# HANDOFF — Sprint 6 / Defense-Prep Tail (WIP)
+# HANDOFF — Sprint 6 / Defense-Prep Tail (COMPLETE except pilot deploy)
 
-> Written 2026-11-17. If the current session's quota ends, another model can continue
-> from exactly this state. All context needed is below.
+> Written 2026-11-17, updated same day after completion. The Sprint 6 work below is
+> **committed and pushed** (commits f060052, 654b3b9, 3ee21c3, 2117e31 on main).
+> Test suite: **115/115 green** (22 unit + 93 integration).
 
 ## Repo state
 
 - Working dir: `D:\EELU\Graduation Project\CodeBac\CodeBac.Backend` (branch `main`)
-- Last pushed commit: `29cf0a8` (Phase D). **Everything listed under "Uncommitted work" is done but not committed.**
-- Test suite state: **22/22 unit green, 92/93 integration green — 1 integration test FAILS (unknown which, see Step 1).**
+- Last pushed commit: `2117e31`. Working tree clean (only untracked `.zcode/` local config).
+- docs/ is gitignored by repo convention — master checklist updates live only on disk.
 
 ## Uncommitted work (already complete, verified where noted)
 
@@ -22,18 +23,20 @@
 4. **Deployment prep (Sprint 6.4)** — `Dockerfile`, `.dockerignore`, `render.yaml`, `DEPLOYMENT.md` (all authored, reviewed for sanity). `appsettings.json`, `.gitignore`, `README.md`, `HealthController.cs`, `MilestoneBadgeService.cs` also have edits.
 5. **Defense artifacts** — `artifacts/openapi.json` (47 paths, OpenAPI 3.0.4) and `artifacts/codebac_final_schema.sql` (46 CREATE TABLEs, idempotent EF script). ✅ Generated.
 
-## Remaining steps (in order)
+## Steps completed (2026-11-17)
 
-1. **Find & fix the 1 failing integration test**: `dotnet test tests/CodeBac.IntegrationTests` → look at the `FAIL]` block. Suspects: a test that assumed the old 652-subject DB state (e.g. leaderboard "uniquely high points" assertions, or CurriculumSeederTests conflicting with concurrently-running test factories seeding in parallel), or a race test flake. Do NOT weaken assertions to make it pass — fix the cause.
-2. `dotnet test CodeBac.slnx` → must be fully green.
-3. **Commit in 3 chunks + push to `origin main`:**
-   - a) `feat(sprint-6): curriculum seeder, race tests, seeder idempotency tests` — Seeders/, deleted DevelopmentDataSeeder, Program.cs, appsettings.json, the two new test files, MilestoneBadgeService.cs, HealthController.cs
-   - b) `chore(sprint-6): k6 load tests, Dockerfile, render.yaml, deployment guide` — tests/load/, Dockerfile, .dockerignore, render.yaml, DEPLOYMENT.md, README.md, .gitignore
-   - c) `chore(defense): final schema script and OpenAPI export` — artifacts/
-   - Note: `.zcode/` is untracked local config — leave out or gitignore it.
-4. **Update `docs/CodeBac_Backend_Master_Checklist.md`**: mark Sprint 6 items (seed script ✅, load tests ✅ with results, pool tuning documented ✅, deployment prep ✅ / deploy itself pending user), summary table Phase 1 → ~100% except pilot.
-5. **Post-deploy (user does the actual Render deploy)**: re-run `tests/load/*.js` against the Render URL (needs a confirmed student JWT; see tests/load/README.md), append rows to RESULTS.md. Runner service (`Runner:BaseUrl`) must exist for exercises in production — local execution is refused outside Development by design.
-6. **Demo DB note**: the Neon DB was cleaned of ~652 test-subjects on 2026-11-16 (kept users/identity; curriculum reseeded). The load-test student is `loadtest.student@codebac.org` / `LoadTest123!` (confirmed). Integration tests will re-pollute the DB with junk subjects — before the defense demo, re-run the cleanup SQL from git history (commit a's TempDbCleanup was removed; recreate from this file's description: delete all rows from domain tables in FK order — see code in git history if needed) and let the seeder re-run.
+1. ✅ Fixed the flaky leaderboard test (leftover int-point champions from earlier runs; now asserts ordering behaviour + int.MaxValue champion) — suite 115/115.
+2. ✅ Full suite green.
+3. ✅ Committed in 4 chunks and pushed: f060052 (seeder + tests), 654b3b9 (load/deploy), 3ee21c3 (artifacts + handoff), 2117e31 (remove old sample seeder).
+4. ✅ Master checklist updated on disk (docs/ is gitignored — do not try to commit it).
+
+## Remaining (all require the user, not code)
+
+1. **Render deploy** (user account): follow DEPLOYMENT.md — Docker web service, region `frankfurt` (co-located with Neon), env vars per render.yaml. A sandboxed Python runner service at `Runner:BaseUrl` is required for exercises in production (local execution refused by design).
+2. **Post-deploy load re-run**: run tests/load/*.js against the Render URL (confirmed student JWT needed; see tests/load/README.md), append rows to RESULTS.md.
+3. **Pilot/CORS verification** with the Vercel frontend.
+4. **Neon password rotation** (the one in .env.local predates everything).
+5. **Demo DB hygiene**: integration tests re-pollute Neon with junk subjects. Before the defense demo, wipe domain tables in FK order (keep USERS/roles/REFRESH_TOKENS/BADGES; delete children-first: EXERCISE_SUBMISSIONS→EXERCISE_TEST_CASES→HINTS→EXERCISES, QUIZ_ANSWERS→QUIZ_ATTEMPTS→MOCK_EXAM_ANSWERS→MOCK_EXAM_ATTEMPTS→QUIZ_QUESTIONS→QUIZZES→MOCK_EXAM_QUESTIONS→MOCK_EXAMS→QUESTIONS, PROGRESS, LEARNING_RECOMMENDATIONS, LESSON_GLOSSARY_TERMS→GLOSSARY_TERMS→LEARNING_RESOURCES→SUMMARIES→LESSONS→UNITS→SUBJECTS, POINTS_TRANSACTIONS, STUDENT_BADGES, STREAKS, AI_INTERACTIONS, COMMUNITY_ANSWERS→COMMUNITY_POSTS, CONTENT_REVIEWS→CONTENT_REVISIONS, AUDIT_LOGS) and restart the API in Development so the seeder re-runs. Load-test student: loadtest.student@codebac.org / LoadTest123! (confirmed).
 
 ## Environment facts
 
