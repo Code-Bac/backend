@@ -11,7 +11,7 @@ namespace CodeBac.WebApi.Support;
 /// </summary>
 public static class MilestoneBadgeService
 {
-    /// <summary>Classic milestone thresholds used by the dev seeder and SRS (points → level).</summary>
+    /// <summary>Classic milestone thresholds mirrored by <c>CurriculumSeeder</c> and the SRS (points → level).</summary>
     public static readonly (int Threshold, string Title, string Level)[] Milestones =
     [
         (100, "Bronze Achiever", "Bronze"),

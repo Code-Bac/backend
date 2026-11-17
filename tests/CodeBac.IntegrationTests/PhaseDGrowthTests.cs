@@ -270,8 +270,9 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>
         var client = _factory.CreateAuthenticatedClient(Guid.NewGuid());
 
         var profile1 = await db.StudentProfiles.SingleAsync(p => p.StudentId == championId);
-        // Uniquely high so shared-database leftovers from earlier runs can never outrank it.
-        profile1.TotalPoints = 99_999_999;
+        // Max int so no leftover profile in the shared database can ever outrank it —
+        // earlier runs of this test leave their own champions behind.
+        profile1.TotalPoints = int.MaxValue;
         var profile2 = await db.StudentProfiles.SingleAsync(p => p.StudentId == optedOutId);
         profile2.TotalPoints = 5000;
         profile2.LeaderboardOptIn = false;
@@ -295,9 +296,22 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>
         var board = await response.Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
         board!.Type.Should().Be("alltime");
         board.Entries.Should().NotBeEmpty();
-        board.Entries.First().StudentId.Should().Be(championId, "the highest-points student ranks first");
-        board.Entries.First().Rank.Should().Be(1);
-        board.Entries.First().BadgeLevel.Should().Be("Platinum");
+
+        // Ordering behaviour (robust against leftover rows from earlier runs in the
+        // shared database): ranks are 1..n ascending and points never increase with rank.
+        board.Entries.Select(e => e.Rank).Should().BeInAscendingOrder();
+        board.Entries.Select(e => e.Points).Should().BeInDescendingOrder();
+        board.Entries.Select(e => e.Rank).Should().OnlyHaveUniqueItems();
+        board.Entries.Should().OnlyContain(e => e.Points >= 0);
+
+        // Our opt-in champion must appear, at the top given int.MaxValue points,
+        // with his highest badge attached.
+        var championEntry = board.Entries.First(e => e.StudentId == championId);
+        championEntry.Rank.Should().Be(1, "int.MaxValue points cannot be outranked");
+        championEntry.Points.Should().Be(int.MaxValue);
+        championEntry.BadgeLevel.Should().Be("Platinum");
+
+        // Opted-out students are excluded regardless of their points.
         board.Entries.Should().NotContain(e => e.StudentId == optedOutId, "opted-out students are excluded");
     }
 

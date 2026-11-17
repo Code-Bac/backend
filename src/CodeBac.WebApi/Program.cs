@@ -3,9 +3,9 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.BackgroundJobs;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.Infrastructure.Persistence.Seeders;
 using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
-using CodeBac.WebApi.Support;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -103,13 +103,16 @@ builder.Services.AddSwaggerServices();
 
 var app = builder.Build();
 
-// ── Middleware Pipeline ────────────────────────────────────────────
-app.UseCodeBacMiddleware();
-
-// Sprint 6: development-only sample curriculum so the API is explorable on first run.
-if (app.Environment.IsDevelopment())
+// ── Curriculum seed (Sprint 6) ─────────────────────────────────────
+// Seed:Curriculum=true forces the seed in any environment (used for Render/Neon
+// provisioning). In Development the seeder also runs on startup, but it is idempotent:
+// milestone badges are matched by title and the curriculum by its subject natural key.
+var seedCurriculum = app.Configuration.GetValue<bool>("Seed:Curriculum");
+if (seedCurriculum || app.Environment.IsDevelopment())
 {
-    await DevelopmentDataSeeder.SeedAsync(app.Services);
+    await using var seedScope = app.Services.CreateAsyncScope();
+    var seedDb = seedScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+    await CurriculumSeeder.SeedAsync(seedDb, app.Logger);
 }
 
 if (app.Environment.IsDevelopment())
@@ -118,8 +121,11 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+// CORS must run before authentication/authorization so preflight (OPTIONS) requests
+// are answered with the policy headers instead of a 401.
 app.UseSerilogRequestLogging();
 app.UseCors("VercelPolicy");
+app.UseCodeBacMiddleware();
 app.MapControllers();
 
 app.Run();

@@ -7,6 +7,7 @@ namespace CodeBac.WebApi.Controllers;
 public class HealthController : ControllerBase
 {
     [HttpGet]
+    [HttpGet("/health")]
     public IActionResult Check()
     {
         return Ok(new
