@@ -270,8 +270,16 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>
         var client = _factory.CreateAuthenticatedClient(Guid.NewGuid());
 
         var profile1 = await db.StudentProfiles.SingleAsync(p => p.StudentId == championId);
-        // Max int so no leftover profile in the shared database can ever outrank it —
-        // earlier runs of this test leave their own champions behind.
+        // Max int so no leftover profile in the shared database can ever outrank it.
+        // Earlier runs of this test leave their own champions at int.MaxValue behind; if we
+        // did not reset them, the new champion would merely tie and lose the CreatedAt
+        // tie-break (rank 2, 3, …), so heal the residue from previous runs first.
+        var leftoverChampions = await db.StudentProfiles
+            .Where(p => p.TotalPoints == int.MaxValue && p.StudentId != championId)
+            .ToListAsync();
+        foreach (var leftover in leftoverChampions)
+            leftover.TotalPoints = 0;
+
         profile1.TotalPoints = int.MaxValue;
         var profile2 = await db.StudentProfiles.SingleAsync(p => p.StudentId == optedOutId);
         profile2.TotalPoints = 5000;
