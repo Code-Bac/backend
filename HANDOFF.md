@@ -1,16 +1,18 @@
 # HANDOFF — Sprint 6 / Defense-Prep Tail (COMPLETE except pilot deploy)
 
-> Written 2026-11-17, updated same day after completion. The Sprint 6 work below is
-> **committed and pushed** (commits f060052, 654b3b9, 3ee21c3, 2117e31 on main).
-> Test suite: **115/115 green** (22 unit + 93 integration).
+> Written 2026-11-17, updated same day. Sprint 6 and the sandboxed-runner tail are
+> **committed and pushed** (f060052, 654b3b9, 3ee21c3, 2117e31, 7bd4015, fe3a079,
+> 470edd0 on main).
+> Test suite: **122/122 green** (22 unit + 100 integration); runner pytest: 15 passed,
+> 1 skipped (the unshare/namespace case is Linux-only).
 
 ## Repo state
 
 - Working dir: `D:\EELU\Graduation Project\CodeBac\CodeBac.Backend` (branch `main`)
-- Last pushed commit: `2117e31`. Working tree clean (only untracked `.zcode/` local config).
+- Last pushed commit: `470edd0`. Working tree clean (only untracked `.zcode/` local config).
 - docs/ is gitignored by repo convention — master checklist updates live only on disk.
 
-## Uncommitted work (already complete, verified where noted)
+## Sprint 6 work delivered (committed, verified where noted)
 
 1. **CurriculumSeeder (Sprint 6.1)** — `src/CodeBac.Infrastructure/Persistence/Seeders/`:
    - `CurriculumSeeder.cs` (engine: advisory-locked, idempotent via subject natural key `CurriculumSeeder.SeedSubjectTitleEn = "Computer Science & IT — Secondary 1"`, validates 13 units × 3 lessons, 15 Q/lesson as 5E/5M/5H, 1 visible + 1 hidden test case per exercise, 2 hints)
@@ -23,16 +25,38 @@
 4. **Deployment prep (Sprint 6.4)** — `Dockerfile`, `.dockerignore`, `render.yaml`, `DEPLOYMENT.md` (all authored, reviewed for sanity). `appsettings.json`, `.gitignore`, `README.md`, `HealthController.cs`, `MilestoneBadgeService.cs` also have edits.
 5. **Defense artifacts** — `artifacts/openapi.json` (47 paths, OpenAPI 3.0.4) and `artifacts/codebac_final_schema.sql` (46 CREATE TABLEs, idempotent EF script). ✅ Generated.
 
+## Sandboxed Python runner (BE-08 production path — DONE)
+
+The API refuses in-process execution outside Development (RCE fix), so production needs a
+separate runner. It now exists and is wired end-to-end:
+
+- **Service**: `runner/` — FastAPI `POST /run` + `/health`. Runs student code as `nobody`
+  with `unshare --net` (no network), `python -I`, `RLIMIT_CPU/AS/FSIZE`, 64 KB output caps,
+  1 MB file cap, whole-process-group wall-clock kill, 2-run semaphore, optional
+  `X-Internal-Key` auth. `SANDBOX_STRICT=1` fails closed when `unshare` is missing.
+- **C# side**: `CodeRunnerClient` sends `X-Internal-Key` when `Runner:InternalKey` is set.
+- **Deploy**: `render.yaml` defines `codebac-runner` (frankfurt, `/health`); `DEPLOYMENT.md §5`
+  documents secrets and the curl matrix.
+- **Tests**: `runner/tests/test_sandbox.py` (pytest: 15 passed, 1 Linux-only skip) and
+  `tests/CodeBac.IntegrationTests/RunnerHttpIntegrationTests.cs` — 7 tests that start a real
+  uvicorn on port 8199 and drive API → `CodeRunnerClient` → sandbox; skips gracefully when
+  Python/uvicorn is unavailable.
+
 ## Steps completed (2026-11-17)
 
-1. ✅ Fixed the flaky leaderboard test (leftover int-point champions from earlier runs; now asserts ordering behaviour + int.MaxValue champion) — suite 115/115.
+1. ✅ Fixed the flaky leaderboard test (leftover int-point champions from earlier runs; now asserts ordering behaviour + int.MaxValue champion) — suite 115/115 at the time.
 2. ✅ Full suite green.
 3. ✅ Committed in 4 chunks and pushed: f060052 (seeder + tests), 654b3b9 (load/deploy), 3ee21c3 (artifacts + handoff), 2117e31 (remove old sample seeder).
 4. ✅ Master checklist updated on disk (docs/ is gitignored — do not try to commit it).
+5. ✅ Sandboxed runner service + render blueprint + DEPLOYMENT §5 — commit 7bd4015.
+6. ✅ Runner HTTP end-to-end tests committed — fe3a079.
+7. ✅ Leaderboard all-time test made idempotent: it left `int.MaxValue` champions behind and
+   later runs tied with them, losing the `CreatedAt` tie-break (rank 3 on the third run).
+   The test now resets stale `int.MaxValue` profiles first — commit 470edd0. Suite 122/122.
 
 ## Remaining (all require the user, not code)
 
-1. **Render deploy** (user account): follow DEPLOYMENT.md — Docker web service, region `frankfurt` (co-located with Neon), env vars per render.yaml. A sandboxed Python runner service at `Runner:BaseUrl` is required for exercises in production (local execution refused by design).
+1. **Render deploy** (user account): follow DEPLOYMENT.md — deploy the `codebac-api` and `codebac-runner` services from `render.yaml` in region `frankfurt` (co-located with Neon), then set the secrets. The runner is required for exercises in production (local execution refused by design).
 2. **Post-deploy load re-run**: run tests/load/*.js against the Render URL (confirmed student JWT needed; see tests/load/README.md), append rows to RESULTS.md.
 3. **Pilot/CORS verification** with the Vercel frontend.
 4. **Neon password rotation** (the one in .env.local predates everything).
