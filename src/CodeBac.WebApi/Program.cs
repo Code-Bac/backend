@@ -74,6 +74,13 @@ builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
     {
         client.BaseAddress = new Uri(baseUrl);
     }
+    // Shared secret for the sandboxed runner (Runner:InternalKey here,
+    // RUNNER_INTERNAL_KEY on the runner side) — sent only when configured.
+    var runnerKey = builder.Configuration["Runner:InternalKey"];
+    if (!string.IsNullOrWhiteSpace(runnerKey))
+    {
+        client.DefaultRequestHeaders.Add("X-Internal-Key", runnerKey);
+    }
     client.Timeout = TimeSpan.FromSeconds(8); // 8.0s transport deadline
 });
 

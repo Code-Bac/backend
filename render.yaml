@@ -35,8 +35,11 @@ services:
       - key: Jwt__ExpiresMinutes
         value: "30"
       # Required in Production: the API refuses in-process execution outside Development.
-      # Point this at the sandboxed Python runner service (POST /run).
+      # Point this at the sandboxed Python runner service (POST /run) — set it to the
+      # codebac-runner service URL below (same value as Runner__InternalKey on both sides).
       - key: Runner__BaseUrl
+        sync: false
+      - key: Runner__InternalKey
         sync: false
       - key: Seed__Curriculum
         value: "true"
@@ -46,3 +49,24 @@ services:
         value: http://localhost:3000
       - key: Cors__AllowedOrigins__2
         value: http://localhost:5173
+
+  # Sandboxed Python execution service (see runner/README.md).
+  # The API's CodeRunnerClient calls POST /run on this service; student code runs
+  # as `nobody` with no network namespace, rlimits, and a wall-clock kill.
+  - type: web
+    name: codebac-runner
+    runtime: docker
+    dockerfilePath: ./runner/Dockerfile
+    dockerContext: ./runner
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Shared secret: must equal Runner__InternalKey on codebac-api above.
+      - key: RUNNER_INTERNAL_KEY
+        sync: false
+      - key: SANDBOX_STRICT
+        value: "1" # fail closed if unshare(1) is unavailable
+      - key: RUNNER_MAX_CONCURRENT
+        value: "2"

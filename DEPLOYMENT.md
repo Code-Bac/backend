@@ -143,15 +143,79 @@ The credential in `.env.local` / early local secrets predates this work. Rotate 
 ## 5. Code runner in production
 
 `CodeRunnerClient` refuses the local (in-process) execution path outside
-Development — it is an RCE vector. In production:
+Development — it is an RCE vector. The runner service is included in this repository
+under `runner/` and deployed via the same `render.yaml` blueprint as a separate
+Docker service (`codebac-runner`).
 
-- `Runner__BaseUrl` **must** point to a sandboxed service that implements
-  `POST /run` and returns the `RunResult` shape;
-- if it is missing, exercise submissions return
-  `503 RUNNER_UNAVAILABLE` (by design). Curriculum, quizzes, dashboard and glossary
-  remain fully usable.
+### How it is wired
 
-The runner is a separate project and out of scope for this repository.
+| Side | Config key | Value |
+|---|---|---|
+| API (`codebac-api`) | `Runner__BaseUrl` | `https://codebac-runner.onrender.com` (Render assigns this after first deploy) |
+| API (`codebac-api`) | `Runner__InternalKey` | Random 32+ char secret — must match the runner's key |
+| Runner (`codebac-runner`) | `RUNNER_INTERNAL_KEY` | Same secret as above |
+| Runner (`codebac-runner`) | `SANDBOX_STRICT` | `1` (fail closed if `unshare` is unavailable) |
+
+The API's `HttpClient` sends `X-Internal-Key: <Runner:InternalKey>` with every
+`POST /run` request; the runner rejects requests with the wrong or missing key with
+`401`.
+
+### Isolation layers (defence-in-depth)
+
+| Layer | Mechanism |
+|---|---|
+| Network | `unshare --net` — student process has no network interfaces |
+| Privileges | `setpriv --reuid nobody` — unprivileged execution |
+| CPU | `RLIMIT_CPU` = requested timeout + wall-clock kill of the process group |
+| Memory | `RLIMIT_AS` = 256 MB |
+| Disk | `RLIMIT_FSIZE` = 1 MB; unique temp dir per run, deleted after |
+| Interpreter | `python -I` — no site-packages, no user paths |
+| Throughput | Semaphore (2 concurrent runs); excess requests → 429 immediately |
+
+### Deploy steps
+
+1. `render.yaml` already defines `codebac-runner` — the Blueprint deploy in §2
+   creates both services in one click.
+2. After the first deploy Render shows the runner's URL. Copy it into the API
+   service's `Runner__BaseUrl` environment variable (Render dashboard → codebac-api
+   → Environment).
+3. Generate a shared secret and set it on **both** services:
+   ```bash
+   openssl rand -base64 32
+   # → paste as Runner__InternalKey (codebac-api) and RUNNER_INTERNAL_KEY (codebac-runner)
+   ```
+4. Trigger a manual redeploy of `codebac-api` so it picks up `Runner__BaseUrl`.
+5. Smoke test:
+   ```bash
+   curl -s https://codebac-runner.onrender.com/health
+   # {"status":"healthy"}
+
+   curl -s -X POST https://codebac-runner.onrender.com/run \
+     -H "Content-Type: application/json" \
+     -H "X-Internal-Key: <your-key>" \
+     -d '{"language":"python","code":"print(1+1)","timeoutSeconds":5}'
+   # {"success":true,"executionStatus":"Success","exitCode":0,"stdout":"2\n",...}
+   ```
+6. End-to-end: submit a code exercise via the API and confirm `executionStatus`
+   comes back (not `503 RUNNER_UNAVAILABLE`).
+
+### Local development
+
+Point your user-secrets at a local runner instance:
+```bash
+# In one terminal (WSL or Linux):
+cd runner && pip install -r requirements.txt
+RUNNER_INTERNAL_KEY=dev-key uvicorn main:app --port 8100
+
+# In appsettings.Local.json (or user-secrets):
+# "Runner": { "BaseUrl": "http://localhost:8100", "InternalKey": "dev-key" }
+```
+On Windows without WSL the namespace/privilege layers are unavailable but the
+wall-clock kill and rlimits still apply.
+
+If `Runner__BaseUrl` is not set in Development, `CodeRunnerClient` falls back
+to the in-process local executor (no sandbox, Development only). Set
+`Runner:UseLocalSandbox: true` to force this path explicitly for rapid iteration.
 
 ---
 
