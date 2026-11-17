@@ -43,9 +43,21 @@ dotnet build
 dotnet test
 ```
 
-Integration tests use `TestWebApplicationFactory` and the configured PostgreSQL
-database (user-secrets). To skip the live Neon tests locally, do not configure a
-connection string — `NeonDatabaseConnectionTests` self-skips.
+Integration tests use `TestWebApplicationFactory` and the PostgreSQL database from
+`appsettings.Local.json`. Because they write real rows, point them at an isolated
+database (local `codebac_test` or a Neon branch) with `CODEBAC_TEST_CONNECTION` — every
+test host, including the runner-backed one, switches to it. The target database must
+already have the schema (`dotnet ef database update --connection "<same string>"`):
+
+```powershell
+$env:CODEBAC_TEST_CONNECTION = "Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=<password>"
+dotnet test
+```
+
+Without it they fall back to the configured provider (the demo Neon DB). To skip the
+live Neon tests locally, do not configure a connection string —
+`NeonDatabaseConnectionTests` self-skips. Runner HTTP tests need Python + uvicorn and
+skip themselves when either is missing.
 
 ## Defense artifacts & load tests
 

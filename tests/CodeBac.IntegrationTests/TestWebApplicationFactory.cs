@@ -1,11 +1,14 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -49,8 +52,21 @@ public class TestWebApplicationFactory : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Integration tests write real rows, so they must never touch the demo database
+        // by accident. appsettings.Local.json selects DatabaseProvider=Neon and is appended
+        // after environment config, so an env var alone loses the precedence battle; rebind
+        // the context options instead. Point CODEBAC_TEST_CONNECTION at an isolated database
+        // (local codebac_test or a Neon branch) that already has the migrations applied.
+        var testConnection = Environment.GetEnvironmentVariable("CODEBAC_TEST_CONNECTION");
+
         builder.ConfigureTestServices(services =>
         {
+            if (!string.IsNullOrWhiteSpace(testConnection))
+            {
+                services.RemoveAll<DbContextOptions<CodeBacDbContext>>();
+                services.RemoveAll<DbContextOptions>();
+                services.AddDbContext<CodeBacDbContext>(options => options.UseNpgsql(testConnection));
+            }
             TestConfiguration.ApplyJwtFallback(services);
 
             services.AddAuthentication(options =>
