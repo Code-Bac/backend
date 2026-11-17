@@ -1,15 +1,15 @@
 # HANDOFF — Sprint 6 / Defense-Prep Tail (COMPLETE except pilot deploy)
 
-> Written 2026-11-17, updated same day. Sprint 6 and the sandboxed-runner tail are
-> **committed and pushed** (f060052, 654b3b9, 3ee21c3, 2117e31, 7bd4015, fe3a079,
-> 470edd0 on main).
-> Test suite: **122/122 green** (22 unit + 100 integration); runner pytest: 15 passed,
-> 1 skipped (the unshare/namespace case is Linux-only).
+> Written 2026-11-17, updated same day. Sprint 6, the sandboxed-runner tail, and the
+> API-completeness tail are **committed and pushed** (f060052, 654b3b9, 3ee21c3,
+> 2117e31, 7bd4015, fe3a079, 470edd0, 1e3866c, bd57c7b, 2547e7c, fc39c88 on main).
+> Test suite: **125/125 green** (22 unit + 103 integration); runner pytest: 15 passed,
+> 1 skipped (the unshare/namespace case is Linux-only) on pytest 9.0.3.
 
 ## Repo state
 
 - Working dir: `D:\EELU\Graduation Project\CodeBac\CodeBac.Backend` (branch `main`)
-- Last pushed commit: `470edd0`. Working tree clean (only untracked `.zcode/` local config).
+- `main` is in sync with `origin/main` after the runner + API tail; working tree clean (only untracked `.zcode/` local config).
 - docs/ is gitignored by repo convention — master checklist updates live only on disk.
 
 ## Sprint 6 work delivered (committed, verified where noted)
@@ -53,6 +53,14 @@ separate runner. It now exists and is wired end-to-end:
 7. ✅ Leaderboard all-time test made idempotent: it left `int.MaxValue` champions behind and
    later runs tied with them, losing the `CreatedAt` tie-break (rank 3 on the third run).
    The test now resets stale `int.MaxValue` profiles first — commit 470edd0. Suite 122/122.
+8. ✅ Test DB isolation: `CODEBAC_TEST_CONNECTION` rebinds `CodeBacDbContext` inside
+   `ConfigureTestServices` (an env-var-only override lost to `appsettings.Local.json`), and
+   `PhaseDGrowthTests` now disposes its service scopes — commit bd57c7b. Documented in README.
+9. ✅ Closed three handbook endpoints that had no implementation — `GET /gamification/points`,
+   `GET /gamification/badges`, `GET /progress/summary` — with 3 new integration tests and a
+   regenerated `artifacts/openapi.json` (50 paths) — commit 2547e7c. Suite 125/125.
+10. ✅ Bumped pytest 8.3.4 → 9.0.3 for CVE-2025-71176 / GHSA-6w46-j5rx-g56g (the moderate
+    Dependabot alert); runner suite re-verified in a clean venv — commit fc39c88.
 
 ## Remaining (all require the user, not code)
 
@@ -60,7 +68,7 @@ separate runner. It now exists and is wired end-to-end:
 2. **Post-deploy load re-run**: run tests/load/*.js against the Render URL (confirmed student JWT needed; see tests/load/README.md), append rows to RESULTS.md.
 3. **Pilot/CORS verification** with the Vercel frontend.
 4. **Neon password rotation** (the one in .env.local predates everything).
-5. **Demo DB hygiene**: integration tests re-pollute Neon with junk subjects. Before the defense demo, wipe domain tables in FK order (keep USERS/roles/REFRESH_TOKENS/BADGES; delete children-first: EXERCISE_SUBMISSIONS→EXERCISE_TEST_CASES→HINTS→EXERCISES, QUIZ_ANSWERS→QUIZ_ATTEMPTS→MOCK_EXAM_ANSWERS→MOCK_EXAM_ATTEMPTS→QUIZ_QUESTIONS→QUIZZES→MOCK_EXAM_QUESTIONS→MOCK_EXAMS→QUESTIONS, PROGRESS, LEARNING_RECOMMENDATIONS, LESSON_GLOSSARY_TERMS→GLOSSARY_TERMS→LEARNING_RESOURCES→SUMMARIES→LESSONS→UNITS→SUBJECTS, POINTS_TRANSACTIONS, STUDENT_BADGES, STREAKS, AI_INTERACTIONS, COMMUNITY_ANSWERS→COMMUNITY_POSTS, CONTENT_REVIEWS→CONTENT_REVISIONS, AUDIT_LOGS) and restart the API in Development so the seeder re-runs. Load-test student: loadtest.student@codebac.org / LoadTest123! (confirmed).
+5. **Demo DB hygiene**: integration tests re-pollute Neon with junk subjects. Before the defense demo, wipe domain tables in FK order (keep USERS/roles/REFRESH_TOKENS/BADGES; delete children-first: EXERCISE_SUBMISSIONS→EXERCISE_TEST_CASES→HINTS→EXERCISES, QUIZ_ANSWERS→QUIZ_ATTEMPTS→MOCK_EXAM_ANSWERS→MOCK_EXAM_ATTEMPTS→QUIZ_QUESTIONS→QUIZZES→MOCK_EXAM_QUESTIONS→MOCK_EXAMS→QUESTIONS, PROGRESS, LEARNING_RECOMMENDATIONS, LESSON_GLOSSARY_TERMS→GLOSSARY_TERMS→LEARNING_RESOURCES→SUMMARIES→LESSONS→UNITS→SUBJECTS, POINTS_TRANSACTIONS, STUDENT_BADGES, STREAKS, AI_INTERACTIONS, COMMUNITY_ANSWERS→COMMUNITY_POSTS, CONTENT_REVIEWS→CONTENT_REVISIONS, AUDIT_LOGS) and restart the API in Development so the seeder re-runs. Better: export `CODEBAC_TEST_CONNECTION` to an isolated DB before running tests so the demo DB is never polluted again. Load-test student: loadtest.student@codebac.org / LoadTest123! (confirmed).
 
 ## Environment facts
 
