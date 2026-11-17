@@ -1,0 +1,207 @@
+# CodeBac Backend — Deployment Guide
+
+Production target: **Render** (Docker web service) + **Neon** (PostgreSQL) +
+**Vercel** (frontend). This document covers the one-time setup, secrets, CORS
+verification, cold-start behaviour and the defense artifacts.
+
+---
+
+## 0. Prerequisites
+
+- Render account and this repository connected to GitHub.
+- Neon project (already used for development) and its **pooled** connection string.
+- A sandboxed Python runner service exposing `POST /run` (the API refuses in-process
+  execution outside Development — see §5).
+- `Docker` (optional, for a local image smoke test) and the .NET 10 SDK.
+
+---
+
+## 1. Connection string (Neon + pool tuning)
+
+Use the Neon **pooled** endpoint (`...-pooler...`) for the web service. Npgsql pool
+keywords are appended to the normal connection string:
+
+```text
+Host=ep-<your-endpoint>-pooler.<region>.aws.neon.tech;
+Database=neondb;
+Username=neondb_owner;
+Password=<rotated-password>;
+SslMode=Require;
+Trust Server Certificate=true;
+MaxPoolSize=20;
+MinPoolSize=2;
+ConnectionIdleLifetime=15;
+```
+
+Why these values:
+
+| Key | Value | Reason |
+|---|---|---|
+| `MaxPoolSize` | 20 | Render free CPU cannot drive more concurrent Npgsql connections; Neon also limits them per branch. |
+| `MinPoolSize` | 2 | Keeps two warm connections so a cold Render instance avoids a full TLS handshake on every first request. |
+| `ConnectionIdleLifetime` | 15 | Neon closes idle server connections; 15 s keeps the pool aligned and avoids "connection reset" churn. |
+
+### Local development (user-secrets)
+
+Never put real credentials in `appsettings.json`. Update the active `Neon` secret:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:Neon" `
+  "Host=...;Database=neondb;Username=neondb_owner;Password=...;SslMode=Require;Trust Server Certificate=true;MaxPoolSize=20;MinPoolSize=2;ConnectionIdleLifetime=15;" `
+  --project src/CodeBac.WebApi
+```
+
+`appsettings.Local.json` sets `"DatabaseProvider": "Neon"`, which selects that
+connection string. For tests, `TestWebApplicationFactory` runs the real host and
+therefore uses the same user-secret.
+
+---
+
+## 2. Deploy on Render
+
+1. Push the repository (the blueprint file is `render.yaml`).
+2. Render Dashboard → **New → Blueprint** → select the repository.
+3. Fill the `sync: false` secrets when prompted:
+
+   | Variable | Value |
+   |---|---|
+   | `ConnectionStrings__DefaultConnection` | Neon pooled string from §1 |
+   | `Jwt__Key` | 64+ random characters (`openssl rand -base64 48`) — must be **different** from the local dev key |
+   | `Runner__BaseUrl` | `https://<your-runner-host>` (sandboxed Python service) |
+
+4. Deploy. Render builds `Dockerfile` and probes `GET /health` (also exposed as
+   `/api/v1/health`).
+5. First boot runs `CurriculumSeeder` because `Seed__Curriculum=true`:
+   - creates the 13-unit / 39-lesson curriculum, 585 questions, 39 quizzes, 65 glossary
+     terms and 4 milestone badges;
+   - is idempotent — subsequent deploys/restarts skip the content by subject title.
+6. Verify:
+
+   ```bash
+   curl -i https://<service>.onrender.com/health
+   # 200 {"status":"healthy",...}
+   ```
+
+   Swagger is intentionally **Development-only** and will 404 in production.
+   The committed contract is `artifacts/openapi.json`.
+
+### Cold starts (free plan)
+
+Render free web services spin down after ~15 minutes without traffic. The next
+request can take 20–60 s while the container starts and reconnects to Neon. Options:
+
+- Accept it for the defense and open the site 2–3 minutes before presenting.
+- Register a free uptime pinger (e.g. cron-job.org / UptimeRobot) against
+  `https://<service>.onrender.com/health` every 10 minutes.
+- Upgrade the service plan to remove the spin-down.
+
+---
+
+## 3. Vercel CORS verification
+
+The API allows exactly the origins in `Cors:AllowedOrigins` with credentials
+(`Authorization` header + refresh cookie). Production origin is
+`https://codebac.vercel.app` (already in `render.yaml`).
+
+Verify a preflight from the deployed API:
+
+```bash
+curl -i -X OPTIONS "https://<service>.onrender.com/api/v1/subjects" \
+  -H "Origin: https://codebac.vercel.app" \
+  -H "Access-Control-Request-Method: GET" \
+  -H "Access-Control-Request-Headers: authorization"
+```
+
+Expect `204`/`200` with:
+
+```text
+Access-Control-Allow-Origin: https://codebac.vercel.app
+Access-Control-Allow-Credentials: true
+```
+
+If the frontend uses a preview domain (`https://<project>-git-<branch>.vercel.app`),
+add it as `Cors__AllowedOrigins__3` in Render. Do **not** use `*` — it is illegal
+with `AllowCredentials()`.
+
+Browser check: open DevTools → Network on the Vercel site, confirm no CORS errors and
+that `/api/v1/auth/login` sets the `refresh_token` cookie (`Secure; SameSite=None`).
+
+---
+
+## 4. Neon password rotation (do this before the defense)
+
+The credential in `.env.local` / early local secrets predates this work. Rotate it:
+
+1. Neon Console → Project → **Roles** → `neondb_owner` → **Reset password**.
+2. Update the Render secret `ConnectionStrings__DefaultConnection`.
+3. Update local user-secrets (`dotnet user-secrets set ...`).
+4. Redeploy and confirm `/health` + a login round-trip.
+5. Revoke old Render env values; never commit the new password.
+
+---
+
+## 5. Code runner in production
+
+`CodeRunnerClient` refuses the local (in-process) execution path outside
+Development — it is an RCE vector. In production:
+
+- `Runner__BaseUrl` **must** point to a sandboxed service that implements
+  `POST /run` and returns the `RunResult` shape;
+- if it is missing, exercise submissions return
+  `503 RUNNER_UNAVAILABLE` (by design). Curriculum, quizzes, dashboard and glossary
+  remain fully usable.
+
+The runner is a separate project and out of scope for this repository.
+
+---
+
+## 6. Defense artifacts
+
+Committed under `artifacts/` (the repo `.gitignore` explicitly re-includes it):
+
+| File | Purpose |
+|---|---|
+| `codebac_final_schema.sql` | Idempotent DDL for every migration (37+ tables, indexes, constraints) |
+| `openapi.json` | Swagger/OpenAPI contract of the deployed API surface |
+
+Regenerate after any schema or endpoint change:
+
+```bash
+# Full idempotent schema script
+dotnet ef migrations script --idempotent \
+  --project src/CodeBac.Infrastructure \
+  --startup-project src/CodeBac.WebApi \
+  -o artifacts/codebac_final_schema.sql
+
+# OpenAPI: Swagger is Development-only, so run locally and copy the document
+dotnet run --project src/CodeBac.WebApi --launch-profile http
+# in another terminal:
+curl -s http://localhost:5118/swagger/v1/swagger.json -o artifacts/openapi.json
+```
+
+The schema script is safe to re-run against an existing database (`IF NOT EXISTS`
+guards and migration-history checks).
+
+---
+
+## 7. Load tests
+
+See [`tests/load/README.md`](tests/load/README.md). Targets are browse P95 < 150 ms
+and dashboard P95 < 400 ms; record each run in
+[`tests/load/RESULTS.md`](tests/load/RESULTS.md). Warm the Render instance first.
+
+---
+
+## 8. Local Docker smoke test
+
+```bash
+docker build -t codebac-api .
+docker run --rm -p 8080:8080 \
+  -e ConnectionStrings__DefaultConnection="<neon-pooled-string>" \
+  -e Jwt__Key="<64+ random chars>" \
+  -e Seed__Curriculum=true \
+  codebac-api
+curl http://localhost:8080/health
+```
+
+The image targets `linux/amd64` (Render) and exposes port `8080`.

@@ -1,0 +1,48 @@
+# Render blueprint for the CodeBac backend.
+# Deploy: Render Dashboard → New → Blueprint → select this repository.
+# Secrets (ConnectionStrings__DefaultConnection, Jwt__Key, Runner__BaseUrl) are
+# marked sync:false and must be filled in the Render dashboard — never commit them.
+
+services:
+  - type: web
+    name: codebac-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ASPNETCORE_URLS
+        value: http://+:8080
+      # Trust Render's X-Forwarded-Proto so confirmation links and HTTPS redirects use https.
+      - key: ASPNETCORE_FORWARDEDHEADERS_ENABLED
+        value: "true"
+      - key: DatabaseProvider
+        value: DefaultConnection
+      # Format (see DEPLOYMENT.md §Connection string):
+      # Host=...;Database=neondb;Username=...;Password=...;SslMode=Require;MaxPoolSize=20;MinPoolSize=2;ConnectionIdleLifetime=15;
+      - key: ConnectionStrings__DefaultConnection
+        sync: false
+      - key: Jwt__Key
+        sync: false
+      - key: Jwt__Issuer
+        value: CodeBacApi
+      - key: Jwt__Audience
+        value: CodeBacClient
+      - key: Jwt__ExpiresMinutes
+        value: "30"
+      # Required in Production: the API refuses in-process execution outside Development.
+      # Point this at the sandboxed Python runner service (POST /run).
+      - key: Runner__BaseUrl
+        sync: false
+      - key: Seed__Curriculum
+        value: "true"
+      - key: Cors__AllowedOrigins__0
+        value: https://codebac.vercel.app
+      - key: Cors__AllowedOrigins__1
+        value: http://localhost:3000
+      - key: Cors__AllowedOrigins__2
+        value: http://localhost:5173

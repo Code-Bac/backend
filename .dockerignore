@@ -1,0 +1,32 @@
+# Git / IDE
+.git
+.gitignore
+.vs
+.idea
+.vscode
+*.user
+*.suo
+
+# Build output
+**/bin/
+**/obj/
+**/publish/
+artifacts/
+
+# Tests & local docs are not needed to build the runtime image
+tests/
+docs/
+.zcode/
+
+# Secrets / local configuration (never bake into an image)
+.env
+.env.local
+**/appsettings.Local.json
+**/appsettings.*.local.json
+secrets.json
+
+# Node / misc
+node_modules/
+*.log
+Thumbs.db
+.DS_Store

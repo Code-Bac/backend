@@ -500,3 +500,8 @@ appsettings.Development.json
 appsettings.*.local.json
 secrets.json
 *.patch
+
+# Defense artifacts are intentionally tracked (overrides the generic .NET 'artifacts/' rule above)
+!artifacts/
+!artifacts/**
+
