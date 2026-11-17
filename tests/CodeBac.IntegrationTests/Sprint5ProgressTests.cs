@@ -206,6 +206,47 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
         topics.Should().BeEmpty("another student's poor performance must not leak into this student's weak topics");
     }
 
+    // ── Progress summary ───────────────────────────────────────────────
+
+    [Fact]
+    public async Task ProgressSummary_ComputesCompletionFromLessonStatuses()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateStudentAsync(db, Guid.NewGuid(), totalPoints: 72);
+
+        var completed = await CreateCurriculumAsync(db, "SummaryCompleted");
+        var inProgress = await CreateCurriculumAsync(db, "SummaryInProgress");
+
+        db.Progresses.Add(new Progress
+        {
+            StudentId = studentId, LessonId = completed.Id,
+            Status = ProgressStatus.Completed, CompletionPercentage = 100m,
+            CreatedAt = DateTime.UtcNow
+        });
+        db.Progresses.Add(new Progress
+        {
+            StudentId = studentId, LessonId = inProgress.Id,
+            Status = ProgressStatus.InProgress, CompletionPercentage = 40m,
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var expectedTotal = await db.Lessons
+            .CountAsync(l => !l.IsDeleted && !l.Unit.IsDeleted && !l.Unit.Subject.IsDeleted);
+
+        var client = _factory.CreateAuthenticatedClient(studentId);
+        var response = await client.GetAsync("/api/v1/progress/summary");
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var summary = await response.Content.ReadFromJsonAsync<ProgressSummaryDto>(TestJson.Options);
+        summary.Should().NotBeNull();
+        summary!.CompletedLessons.Should().Be(1);
+        summary.InProgressLessons.Should().Be(1);
+        summary.TotalLessons.Should().Be(expectedTotal);
+        summary.CurriculumCompletionPercentage.Should().Be(Math.Round(100m / expectedTotal, 1));
+        summary.TotalPoints.Should().Be(72);
+    }
+
     // ── Dashboard (Task BE-14) ─────────────────────────────────────────
 
     [Fact]

@@ -1,8 +1,11 @@
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Progress;
 using CodeBac.Application.Interfaces;
+using CodeBac.Domain.Enums;
+using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
 
@@ -13,23 +16,74 @@ public class ProgressController : ControllerBase
 {
     private readonly IWeakTopicService _weakTopics;
     private readonly ICurrentUserService _currentUser;
+    private readonly CodeBacDbContext _db;
 
-    public ProgressController(IWeakTopicService weakTopics, ICurrentUserService currentUser)
+    public ProgressController(
+        IWeakTopicService weakTopics,
+        ICurrentUserService currentUser,
+        CodeBacDbContext db)
     {
         _weakTopics = weakTopics;
         _currentUser = currentUser;
+        _db = db;
     }
+
+    private Guid StudentId => _currentUser.UserId == Guid.Empty
+        ? throw new ForbiddenException("Invalid student identity.")
+        : _currentUser.UserId;
 
     // GET /api/v1/progress/weak-topics
     [HttpGet("weak-topics")]
     public async Task<ActionResult<IReadOnlyList<WeakTopicDto>>> GetWeakTopics(CancellationToken ct)
     {
-        var studentId = _currentUser.UserId;
-        if (studentId == Guid.Empty)
-        {
-            throw new ForbiddenException("Invalid student identity.");
-        }
+        return Ok(await _weakTopics.GetWeakTopicsAsync(StudentId, ct));
+    }
 
-        return Ok(await _weakTopics.GetWeakTopicsAsync(studentId, ct));
+    // GET /api/v1/progress/summary
+    // Overall curriculum completion plus streak/points in one small payload.
+    [HttpGet("summary")]
+    public async Task<ActionResult<ProgressSummaryDto>> GetSummary(CancellationToken ct)
+    {
+        var studentId = StudentId;
+
+        var totalLessons = await _db.Lessons
+            .AsNoTracking()
+            .CountAsync(l => !l.IsDeleted && !l.Unit.IsDeleted && !l.Unit.Subject.IsDeleted, ct);
+
+        var statusCounts = await _db.Progresses
+            .AsNoTracking()
+            .Where(p => p.StudentId == studentId
+                        && !p.Lesson.IsDeleted
+                        && !p.Lesson.Unit.IsDeleted
+                        && !p.Lesson.Unit.Subject.IsDeleted)
+            .GroupBy(p => p.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+
+        var completedLessons = statusCounts.FirstOrDefault(s => s.Status == ProgressStatus.Completed)?.Count ?? 0;
+        var inProgressLessons = statusCounts.FirstOrDefault(s => s.Status == ProgressStatus.InProgress)?.Count ?? 0;
+
+        var totalPoints = await _db.StudentProfiles
+            .AsNoTracking()
+            .Where(p => p.StudentId == studentId)
+            .Select(p => (int?)p.TotalPoints)
+            .FirstOrDefaultAsync(ct) ?? 0;
+
+        var streak = await _db.Streaks
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.StudentId == studentId, ct);
+
+        var completion = totalLessons > 0
+            ? Math.Round(completedLessons * 100.0m / totalLessons, 1)
+            : 0m;
+
+        return Ok(new ProgressSummaryDto(
+            completion,
+            completedLessons,
+            inProgressLessons,
+            totalLessons,
+            totalPoints,
+            streak?.CurrentStreak ?? 0,
+            streak?.LongestStreak ?? 0));
     }
 }

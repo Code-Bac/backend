@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Assessments;
+using CodeBac.Application.DTOs.Gamification;
 using CodeBac.Application.DTOs.Progress;
 using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
@@ -20,9 +21,10 @@ namespace CodeBac.IntegrationTests;
 /// Phase 2 (growth release) feature tests: timed mock exams, leaderboards, parent portal,
 /// content governance and admin moderation.
 /// </summary>
-public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>
+public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>, IDisposable
 {
     private readonly TestWebApplicationFactory _factory;
+    private readonly List<IServiceScope> _scopes = [];
 
     public PhaseDGrowthTests(TestWebApplicationFactory factory)
     {
@@ -32,7 +34,14 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>
     private CodeBacDbContext GetDbContext()
     {
         var scope = _factory.Services.CreateScope();
+        _scopes.Add(scope);
         return scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+    }
+
+    public void Dispose()
+    {
+        foreach (var scope in _scopes)
+            scope.Dispose();
     }
 
     private static async Task<Guid> CreateUserAsync(CodeBacDbContext db, UserRole role, string? email = null)
@@ -363,6 +372,95 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>
         entry!.Points.Should().Be(42, "only the two in-week transactions count (30 + 12)");
         board.Entries.Should().NotContain(e => e.StudentId == lastWeekStudent,
             "last week's points reset when the Cairo Saturday boundary passed");
+    }
+
+    // ── Gamification ledger & badges ───────────────────────────────────
+
+    [Fact]
+    public async Task Gamification_Points_ReturnsOnlyOwnLedger_NewestFirst()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateUserAsync(db, UserRole.Student);
+        var otherId = await CreateUserAsync(db, UserRole.Student);
+
+        var older = new PointsTransaction
+        {
+            StudentId = studentId, Points = 10,
+            Reason = $"gt:{Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow.AddMinutes(-10)
+        };
+        var newer = new PointsTransaction
+        {
+            StudentId = studentId, Points = 25,
+            Reason = $"gt:{Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow.AddMinutes(-1)
+        };
+        db.PointsTransactions.Add(older);
+        db.PointsTransactions.Add(newer);
+        db.PointsTransactions.Add(new PointsTransaction
+        {
+            StudentId = otherId, Points = 999,
+            Reason = $"gt:{Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var client = _factory.CreateAuthenticatedClient(studentId);
+        var response = await client.GetAsync("/api/v1/gamification/points");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var ledger = await response.Content.ReadFromJsonAsync<List<PointTransactionDto>>(TestJson.Options);
+        ledger.Should().NotBeNull();
+        ledger!.Should().HaveCount(2);
+        ledger.Select(p => p.Id).Should().BeEquivalentTo([older.Id, newer.Id]);
+        ledger[0].Id.Should().Be(newer.Id, "newest transactions come first");
+        ledger.Should().NotContain(p => p.Points == 999, "another student's ledger must not leak");
+    }
+
+    [Fact]
+    public async Task Gamification_Badges_SplitEarnedAndLocked()
+    {
+        await using var db = GetDbContext();
+        var studentId = await CreateUserAsync(db, UserRole.Student);
+
+        var profile = await db.StudentProfiles.SingleAsync(p => p.StudentId == studentId);
+        profile.TotalPoints = 12345;
+
+        var earned = new Badge
+        {
+            Id = Guid.NewGuid(),
+            Title = $"Earned {Guid.NewGuid():N}",
+            Description = "earned badge",
+            Level = BadgeLevel.Gold,
+            PointsThreshold = 12345,
+            CreatedAt = DateTime.UtcNow
+        };
+        var locked = new Badge
+        {
+            Id = Guid.NewGuid(),
+            Title = $"Locked {Guid.NewGuid():N}",
+            Description = "locked badge",
+            Level = BadgeLevel.Platinum,
+            PointsThreshold = 54321,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Badges.Add(earned);
+        db.Badges.Add(locked);
+        db.StudentBadges.Add(new StudentBadge
+        {
+            StudentId = studentId, BadgeId = earned.Id, EarnedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var client = _factory.CreateAuthenticatedClient(studentId);
+        var response = await client.GetAsync("/api/v1/gamification/badges");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var board = await response.Content.ReadFromJsonAsync<BadgeProgressDto>(TestJson.Options);
+        board.Should().NotBeNull();
+        board!.TotalPoints.Should().Be(12345);
+        board.Earned.Should().ContainSingle(b => b.BadgeId == earned.Id).Which.EarnedAt.Should().NotBeNull();
+        board.Locked.Should().ContainSingle(b => b.BadgeId == locked.Id).Which.EarnedAt.Should().BeNull();
+        board.Locked.Should().NotContain(b => b.BadgeId == earned.Id);
+        board.Earned.Should().NotContain(b => b.BadgeId == locked.Id);
+        board.Locked.Select(b => b.PointsThreshold).Should().BeInAscendingOrder();
     }
 
     // ── Parent portal (Task BE-17) ─────────────────────────────────────

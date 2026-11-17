@@ -1,5 +1,6 @@
 using System.Data;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Gamification;
 using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
@@ -31,12 +32,21 @@ public class GamificationController : ControllerBase
 
     private readonly CodeBacDbContext _db;
     private readonly TimeProvider _timeProvider;
+    private readonly ICurrentUserService _currentUser;
 
-    public GamificationController(CodeBacDbContext db, TimeProvider timeProvider)
+    public GamificationController(
+        CodeBacDbContext db,
+        TimeProvider timeProvider,
+        ICurrentUserService currentUser)
     {
         _db = db;
         _timeProvider = timeProvider;
+        _currentUser = currentUser;
     }
+
+    private Guid StudentId => _currentUser.UserId == Guid.Empty
+        ? throw new ForbiddenException("Invalid student identity.")
+        : _currentUser.UserId;
 
     // GET /api/v1/gamification/leaderboard?type=alltime|weekly
     [HttpGet("leaderboard")]
@@ -80,6 +90,73 @@ public class GamificationController : ControllerBase
             null,
             entries.Select((e, i) => new LeaderboardEntryDto(i + 1, e.StudentId, e.FullName, e.TotalPoints, e.BadgeLevel))
                 .ToList()));
+    }
+
+    // GET /api/v1/gamification/points?take=50
+    // Points ledger history for the current student, newest first.
+    [HttpGet("points")]
+    [Authorize(Roles = "student")]
+    public async Task<ActionResult<IReadOnlyList<PointTransactionDto>>> GetPoints(
+        [FromQuery] int take = 50,
+        CancellationToken ct = default)
+    {
+        var studentId = StudentId;
+        take = Math.Clamp(take, 1, 200);
+
+        var points = await _db.PointsTransactions
+            .AsNoTracking()
+            .Where(t => t.StudentId == studentId)
+            .OrderByDescending(t => t.CreatedAt)
+            .ThenByDescending(t => t.Id)
+            .Take(take)
+            .Select(t => new PointTransactionDto(t.Id, t.Points, t.Reason, t.CreatedAt))
+            .ToListAsync(ct);
+
+        return Ok(points);
+    }
+
+    // GET /api/v1/gamification/badges
+    // Every milestone badge, split into earned and locked, plus the next threshold.
+    [HttpGet("badges")]
+    [Authorize(Roles = "student")]
+    public async Task<ActionResult<BadgeProgressDto>> GetBadges(CancellationToken ct)
+    {
+        var studentId = StudentId;
+
+        var totalPoints = await _db.StudentProfiles
+            .AsNoTracking()
+            .Where(p => p.StudentId == studentId)
+            .Select(p => (int?)p.TotalPoints)
+            .FirstOrDefaultAsync(ct) ?? 0;
+
+        var badges = await _db.Badges
+            .AsNoTracking()
+            .OrderBy(b => b.PointsThreshold)
+            .ToListAsync(ct);
+
+        var earnedAt = await _db.StudentBadges
+            .AsNoTracking()
+            .Where(sb => sb.StudentId == studentId)
+            .ToDictionaryAsync(sb => sb.BadgeId, sb => sb.EarnedAt, ct);
+
+        var all = badges
+            .Select(b => new GamificationBadgeDto(
+                b.Id,
+                b.Title,
+                b.Description,
+                b.Level.ToString(),
+                b.PointsThreshold,
+                earnedAt.TryGetValue(b.Id, out var earned) ? earned : null))
+            .ToList();
+
+        var earnedBadges = all.Where(b => b.EarnedAt is not null).ToList();
+        var lockedBadges = all.Where(b => b.EarnedAt is null).ToList();
+
+        return Ok(new BadgeProgressDto(
+            earnedBadges,
+            lockedBadges,
+            totalPoints,
+            lockedBadges.Count > 0 ? lockedBadges[0].PointsThreshold : (int?)null));
     }
 
     private async Task<LeaderboardDto> GetWeeklyLeaderboardAsync(CancellationToken ct)
