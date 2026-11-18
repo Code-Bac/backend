@@ -297,7 +297,9 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>, IDisp
         var badge = new Badge
         {
             Id = Guid.NewGuid(),
-            Title = "Platinum Master",
+            // Unique title so this test never collides with the seeder's "Platinum Master"
+            // natural key (the seeder matches badges by title, and these rows persist).
+            Title = $"Leaderboard Platinum {Guid.NewGuid():N}",
             Description = "Top tier",
             Level = BadgeLevel.Platinum,
             PointsThreshold = 3000,

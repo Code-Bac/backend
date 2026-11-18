@@ -128,15 +128,27 @@ public class CurriculumSeederTests : IClassFixture<TestWebApplicationFactory>
     {
         await using var db = GetDbContext();
 
-        await CurriculumSeeder.SeedAsync(db);
-        var afterFirst = await db.Badges.AsNoTracking().CountAsync();
+        string[] seededTitles = ["Bronze Achiever", "Silver Striver", "Gold Performer", "Platinum Master"];
 
         await CurriculumSeeder.SeedAsync(db);
-        var afterSecond = await db.Badges.AsNoTracking().CountAsync();
+        var seededIds = await db.Badges
+            .AsNoTracking()
+            .Where(b => seededTitles.Contains(b.Title))
+            .Select(b => b.Id)
+            .ToListAsync();
+        seededIds.Should().NotBeEmpty("the four milestone badges must exist after seeding");
 
-        afterSecond.Should().Be(afterFirst);
+        var secondRun = await CurriculumSeeder.SeedAsync(db);
+        secondRun.BadgesAdded.Should().Be(0, "a second run must not insert milestone badges");
+
+        var seededIdsAfter = await db.Badges
+            .AsNoTracking()
+            .Where(b => seededTitles.Contains(b.Title))
+            .Select(b => b.Id)
+            .ToListAsync();
+        seededIdsAfter.Should().BeEquivalentTo(seededIds);
 
         var titles = await db.Badges.AsNoTracking().Select(b => b.Title).ToListAsync();
-        titles.Should().Contain(["Bronze Achiever", "Silver Striver", "Gold Performer", "Platinum Master"]);
+        titles.Should().Contain(seededTitles);
     }
 }
