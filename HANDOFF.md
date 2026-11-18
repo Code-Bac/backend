@@ -1,9 +1,10 @@
 # HANDOFF — Sprint 6 / Defense-Prep Tail (COMPLETE except pilot deploy)
 
-> Written 2026-11-17, updated same day. Sprint 6, the sandboxed-runner tail, and the
-> API-completeness tail are **committed and pushed** (f060052, 654b3b9, 3ee21c3,
-> 2117e31, 7bd4015, fe3a079, 470edd0, 1e3866c, bd57c7b, 2547e7c, fc39c88 on main).
-> Test suite: **125/125 green** (22 unit + 103 integration); runner pytest: 15 passed,
+> Written 2026-11-17, updated 2026-11-18. Sprint 6, the sandboxed-runner tail, the API
+> tail, and the community module are **committed and pushed** (f060052, 654b3b9,
+> 3ee21c3, 2117e31, 7bd4015, fe3a079, 470edd0, 1e3866c, bd57c7b, 2547e7c, fc39c88,
+> 286b744, 5f5e8fb, b4e1d0c, 10e4e7b on main).
+> Test suite: **137/137 green** (22 unit + 115 integration); runner pytest: 15 passed,
 > 1 skipped (the unshare/namespace case is Linux-only) on pytest 9.0.3.
 
 ## Repo state
@@ -61,6 +62,12 @@ separate runner. It now exists and is wired end-to-end:
    regenerated `artifacts/openapi.json` (50 paths) — commit 2547e7c. Suite 125/125.
 10. ✅ Bumped pytest 8.3.4 → 9.0.3 for CVE-2025-71176 / GHSA-6w46-j5rx-g56g (the moderate
     Dependabot alert); runner suite re-verified in a clean venv — commit fc39c88.
+11. ✅ Community module (handbook Module 13): posts list/create, answers, best-answer marking
+    (post author only, one best per post), `community-write` rate limit, 12 integration tests
+    — commit 5f5e8fb. OpenAPI regenerated to 53 paths — commit 10e4e7b. Suite 137/137.
+12. ✅ Badge-test hardening: the leaderboard test stopped inserting a duplicate
+    "Platinum Master" title each run; the seeder idempotency test now asserts
+    `BadgesAdded == 0` + stable IDs instead of a global count — commit b4e1d0c.
 
 ## Remaining (all require the user, not code)
 
@@ -69,6 +76,12 @@ separate runner. It now exists and is wired end-to-end:
 3. **Pilot/CORS verification** with the Vercel frontend.
 4. **Neon password rotation** (the one in .env.local predates everything).
 5. **Demo DB hygiene**: integration tests re-pollute Neon with junk subjects. Before the defense demo, wipe domain tables in FK order (keep USERS/roles/REFRESH_TOKENS/BADGES; delete children-first: EXERCISE_SUBMISSIONS→EXERCISE_TEST_CASES→HINTS→EXERCISES, QUIZ_ANSWERS→QUIZ_ATTEMPTS→MOCK_EXAM_ANSWERS→MOCK_EXAM_ATTEMPTS→QUIZ_QUESTIONS→QUIZZES→MOCK_EXAM_QUESTIONS→MOCK_EXAMS→QUESTIONS, PROGRESS, LEARNING_RECOMMENDATIONS, LESSON_GLOSSARY_TERMS→GLOSSARY_TERMS→LEARNING_RESOURCES→SUMMARIES→LESSONS→UNITS→SUBJECTS, POINTS_TRANSACTIONS, STUDENT_BADGES, STREAKS, AI_INTERACTIONS, COMMUNITY_ANSWERS→COMMUNITY_POSTS, CONTENT_REVIEWS→CONTENT_REVISIONS, AUDIT_LOGS) and restart the API in Development so the seeder re-runs. Better: export `CODEBAC_TEST_CONNECTION` to an isolated DB before running tests so the demo DB is never polluted again. Load-test student: loadtest.student@codebac.org / LoadTest123! (confirmed).
+
+## Remaining code gap (optional, needs product decisions)
+
+`DELETE /api/v1/users/me` (account anonymization) is the only handbook endpoint still
+unimplemented. It touches submissions/attempts/audit FKs, so it needs an explicit policy
+for what is deleted vs. anonymized before implementation.
 
 ## Environment facts
 
