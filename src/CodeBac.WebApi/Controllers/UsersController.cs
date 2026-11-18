@@ -3,8 +3,10 @@ using CodeBac.Application.DTOs.Progress;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
+using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,17 +21,20 @@ public class UsersController : ControllerBase
     private readonly IWeakTopicService _weakTopics;
     private readonly ICurrentUserService _currentUser;
     private readonly TimeProvider _timeProvider;
+    private readonly UserManager<AppUser> _userManager;
 
     public UsersController(
         CodeBacDbContext db,
         IWeakTopicService weakTopics,
         ICurrentUserService currentUser,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        UserManager<AppUser> userManager)
     {
         _db = db;
         _weakTopics = weakTopics;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
+        _userManager = userManager;
     }
 
     private Guid StudentId => _currentUser.UserId == Guid.Empty
@@ -184,6 +189,100 @@ public class UsersController : ControllerBase
         }
 
         return Ok(new LinkingCodeDto(code.Code, code.CreatedAt, code.IsUsed));
+    }
+
+    // DELETE /api/v1/users/me
+    // Anonymizes the caller's account: nulls PII on USERS + Identity, revokes all refresh tokens,
+    // deletes parent links and community posts/answers, keeps academic records (submissions,
+    // attempts, progress, points, badges, streaks) attributed to the anonymous GUID.
+    // Idempotent: a repeat call on an already-anonymized account returns 204.
+    [HttpDelete("me")]
+    public async Task<IActionResult> DeleteMe(CancellationToken ct)
+    {
+        var studentId = StudentId;
+
+        var user = await _db.Users.FindAsync(new object[] { studentId }, ct);
+        if (user == null)
+            throw new NotFoundException("User", studentId);
+
+        // ── Idempotency guard ─────────────────────────────────────────────────────
+        // A previously anonymized account has IsActive = false and email ending in
+        // "@codebac.invalid". Repeated calls are safe no-ops.
+        if (!user.IsActive && user.Email.EndsWith("@codebac.invalid", StringComparison.Ordinal))
+            return NoContent();
+
+        // ── 1. Anonymize domain USERS row ─────────────────────────────────────────
+        user.FullName = "Deleted Student";
+        user.Email = $"deleted+{studentId:N}@codebac.invalid";
+        user.Gender = null;
+        user.EmailVerified = false;
+        user.IsActive = false;
+
+        // ── 2. Anonymize ASP.NET Identity row ────────────────────────────────────
+        var appUser = await _userManager.FindByIdAsync(studentId.ToString());
+        if (appUser != null)
+        {
+            appUser.Email = user.Email;
+            appUser.NormalizedEmail = user.Email.ToUpperInvariant();
+            appUser.UserName = user.Email;
+            appUser.NormalizedUserName = user.Email.ToUpperInvariant();
+            appUser.FullName = "Deleted Student";
+            appUser.EmailConfirmed = false;
+            appUser.PasswordHash = null;           // unverifiable — login path will fail password check
+            appUser.SecurityStamp = Guid.NewGuid().ToString(); // invalidates any outstanding tokens
+            await _userManager.UpdateAsync(appUser);
+        }
+
+        // ── 3. Revoke all refresh tokens (keep rows for audit trail) ──────────────
+        await _db.RefreshTokens
+            .Where(t => t.UserId == studentId && !t.IsRevoked)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true), ct);
+
+        // ── 4. Delete parent linking codes + parent–student relationships ─────────
+        await _db.ParentLinkingCodes
+            .Where(c => c.StudentId == studentId)
+            .ExecuteDeleteAsync(ct);
+
+        await _db.ParentStudentRelationships
+            .Where(r => r.StudentId == studentId || r.ParentId == studentId)
+            .ExecuteDeleteAsync(ct);
+
+        // ── 5. Delete community answers first (FK to posts), then posts ───────────
+        // Load post IDs first so we can delete answers that reference them.
+        var postIds = await _db.CommunityPosts
+            .Where(p => p.UserId == studentId)
+            .Select(p => p.Id)
+            .ToListAsync(ct);
+
+        if (postIds.Count > 0)
+        {
+            await _db.CommunityAnswers
+                .Where(a => postIds.Contains(a.PostId))
+                .ExecuteDeleteAsync(ct);
+        }
+
+        // Also delete any answers the student wrote on other people's posts.
+        await _db.CommunityAnswers
+            .Where(a => a.UserId == studentId)
+            .ExecuteDeleteAsync(ct);
+
+        await _db.CommunityPosts
+            .Where(p => p.UserId == studentId)
+            .ExecuteDeleteAsync(ct);
+
+        // ── 6. Persist USERS row changes ──────────────────────────────────────────
+        await _db.SaveChangesAsync(ct);
+
+        // ── 7. Clear the refresh-token cookie ─────────────────────────────────────
+        Response.Cookies.Append("refresh_token", "", new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = true,
+            SameSite = SameSiteMode.None,
+            Expires = DateTimeOffset.UnixEpoch   // immediate expiry = delete
+        });
+
+        return NoContent();
     }
 
     // Mirrors AuthController.GenerateLinkingCode: 8 alphanumeric chars from 48 bits of CSPRNG.
