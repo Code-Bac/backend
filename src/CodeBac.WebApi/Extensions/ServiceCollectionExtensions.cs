@@ -136,6 +136,21 @@ public static class ServiceCollectionExtensions
                 });
             });
 
+            // Community writes (posts/answers/best-answer): 10 per 5 min per student.
+            options.AddPolicy("community-write", context =>
+            {
+                var key = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                          ?? context.Connection.RemoteIpAddress?.ToString()
+                          ?? "anonymous";
+
+                return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromMinutes(5),
+                    QueueLimit = 0
+                });
+            });
+
             // Credential-stuffing protection on password endpoints: 10/min per IP.
             options.AddPolicy("auth-ip", context =>
             {

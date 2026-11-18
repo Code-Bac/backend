@@ -1,0 +1,214 @@
+using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Community;
+using CodeBac.Application.Interfaces;
+using CodeBac.Domain.Entities;
+using CodeBac.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodeBac.WebApi.Controllers;
+
+/// <summary>
+/// Peer Q&amp;A tied to curriculum lessons (handbook Module 13). Reads are open to every
+/// authenticated role; writes are student-only and rate limited.
+/// </summary>
+[ApiController]
+[Route("api/v1/community")]
+[Authorize]
+public class CommunityController : ControllerBase
+{
+    private const int MaxListTake = 100;
+
+    private readonly CodeBacDbContext _db;
+    private readonly ICurrentUserService _currentUser;
+
+    public CommunityController(CodeBacDbContext db, ICurrentUserService currentUser)
+    {
+        _db = db;
+        _currentUser = currentUser;
+    }
+
+    private Guid StudentId => _currentUser.UserId == Guid.Empty
+        ? throw new ForbiddenException("Invalid student identity.")
+        : _currentUser.UserId;
+
+    // GET /api/v1/community/posts?lessonId=&take=50
+    [HttpGet("posts")]
+    public async Task<ActionResult<IReadOnlyList<PostSummaryDto>>> GetPosts(
+        [FromQuery] Guid? lessonId = null,
+        [FromQuery] int take = 50,
+        CancellationToken ct = default)
+    {
+        take = Math.Clamp(take, 1, MaxListTake);
+
+        var query = _db.CommunityPosts.AsNoTracking();
+        if (lessonId.HasValue)
+        {
+            query = query.Where(p => p.LessonId == lessonId.Value);
+        }
+
+        var posts = await query
+            .OrderByDescending(p => p.CreatedAt)
+            .ThenByDescending(p => p.Id)
+            .Take(take)
+            .Select(p => new PostSummaryDto(
+                p.Id,
+                p.Title,
+                p.Content,
+                p.LessonId,
+                p.UserId,
+                p.User.FullName,
+                p.Answers.Count,
+                p.Answers
+                    .Where(a => a.IsBestAnswer)
+                    .Select(a => (Guid?)a.Id)
+                    .FirstOrDefault(),
+                p.CreatedAt))
+            .ToListAsync(ct);
+
+        return Ok(posts);
+    }
+
+    // POST /api/v1/community/posts
+    [HttpPost("posts")]
+    [Authorize(Roles = "student")]
+    [EnableRateLimiting("community-write")]
+    public async Task<ActionResult<PostDto>> CreatePost(
+        [FromBody] CreatePostRequest request,
+        CancellationToken ct)
+    {
+        var studentId = StudentId;
+
+        var title = request.Title?.Trim() ?? string.Empty;
+        var content = request.Content?.Trim() ?? string.Empty;
+
+        if (title.Length is < 5 or > 150)
+        {
+            throw new AppException("Title must be between 5 and 150 characters.", "VALIDATION_FAILED", 400);
+        }
+
+        if (content.Length is < 10 or > 4000)
+        {
+            throw new AppException("Content must be between 10 and 4000 characters.", "VALIDATION_FAILED", 400);
+        }
+
+        if (request.LessonId.HasValue)
+        {
+            var lessonExists = await _db.Lessons
+                .AnyAsync(l => l.Id == request.LessonId.Value && !l.IsDeleted, ct);
+            if (!lessonExists)
+            {
+                throw new NotFoundException("Lesson", request.LessonId.Value);
+            }
+        }
+
+        var post = new CommunityPost
+        {
+            UserId = studentId,
+            LessonId = request.LessonId,
+            Title = title,
+            Content = content
+        };
+
+        _db.CommunityPosts.Add(post);
+        await _db.SaveChangesAsync(ct);
+
+        return CreatedAtAction(
+            nameof(GetPosts),
+            new { lessonId = post.LessonId },
+            new PostDto(post.Id, post.Title, post.Content, post.LessonId, post.UserId, post.CreatedAt));
+    }
+
+    // POST /api/v1/community/posts/{id}/answers
+    [HttpPost("posts/{id:guid}/answers")]
+    [Authorize(Roles = "student")]
+    [EnableRateLimiting("community-write")]
+    public async Task<ActionResult<AnswerDto>> CreateAnswer(
+        Guid id,
+        [FromBody] CreateAnswerRequest request,
+        CancellationToken ct)
+    {
+        var studentId = StudentId;
+
+        var content = request.Content?.Trim() ?? string.Empty;
+        if (content.Length is < 1 or > 4000)
+        {
+            throw new AppException("Content must be between 1 and 4000 characters.", "VALIDATION_FAILED", 400);
+        }
+
+        var postExists = await _db.CommunityPosts.AnyAsync(p => p.Id == id, ct);
+        if (!postExists)
+        {
+            throw new NotFoundException("Post", id);
+        }
+
+        var answer = new CommunityAnswer
+        {
+            PostId = id,
+            UserId = studentId,
+            Content = content
+        };
+        _db.CommunityAnswers.Add(answer);
+        await _db.SaveChangesAsync(ct);
+
+        var authorName = await _db.Users
+            .Where(u => u.Id == studentId)
+            .Select(u => u.FullName)
+            .FirstAsync(ct);
+
+        return StatusCode(
+            StatusCodes.Status201Created,
+            new AnswerDto(
+                answer.Id,
+                answer.PostId,
+                answer.UserId,
+                authorName,
+                answer.Content,
+                answer.IsBestAnswer,
+                answer.CreatedAt));
+    }
+
+    // PATCH /api/v1/community/answers/{id}/best
+    [HttpPatch("answers/{id:guid}/best")]
+    [Authorize(Roles = "student")]
+    [EnableRateLimiting("community-write")]
+    public async Task<IActionResult> MarkBestAnswer(Guid id, CancellationToken ct)
+    {
+        var studentId = StudentId;
+
+        var answer = await _db.CommunityAnswers
+            .Include(a => a.Post)
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+        if (answer is null)
+        {
+            throw new NotFoundException("Answer", id);
+        }
+
+        if (answer.Post.UserId != studentId)
+        {
+            throw new ForbiddenException("Only the post author can mark a best answer.");
+        }
+
+        if (answer.IsBestAnswer)
+        {
+            return Ok();
+        }
+
+        var previousBest = await _db.CommunityAnswers
+            .Where(a => a.PostId == answer.PostId && a.IsBestAnswer)
+            .ToListAsync(ct);
+
+        foreach (var sibling in previousBest)
+        {
+            sibling.IsBestAnswer = false;
+        }
+
+        answer.IsBestAnswer = true;
+        await _db.SaveChangesAsync(ct);
+
+        return Ok();
+    }
+}
