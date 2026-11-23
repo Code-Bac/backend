@@ -505,3 +505,7 @@ secrets.json
 !artifacts/
 !artifacts/**
 
+# AI Response and generator output
+AI Response/
+
+

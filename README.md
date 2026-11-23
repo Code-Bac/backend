@@ -1,72 +1,150 @@
 # CodeBac Backend
 
-ASP.NET Core 10 API for **CodeBac**, an adaptive Arabic-first learning platform for the
-Egyptian Secondary-1 Computer Science & IT curriculum.
+Core RESTful API and execution engine for **CodeBac**, an adaptive Arabic-first learning platform aligned with the Egyptian Secondary-1 Computer Science and IT curriculum.
 
-## Stack
+---
 
-- .NET 10 / ASP.NET Core (controllers, JWT + refresh cookies, rate limiting)
-- PostgreSQL on Neon + EF Core 10 (Npgsql)
-- xUnit integration tests against a real PostgreSQL database
-- k6 load tests, Docker, Render blueprint
+## Overview
 
-## Quick start
+CodeBac Backend provides the core services for student learning, assessment, gamification, and code evaluation. The system is engineered around Clean Architecture principles using ASP.NET Core (.NET 10) and PostgreSQL, coupled with an isolated Python execution runner for evaluating student submissions.
 
-```bash
-# 1. Configure secrets (never commit real values)
-dotnet user-secrets set "ConnectionStrings:Neon" "<neon-connection-string>" --project src/CodeBac.WebApi
-dotnet user-secrets set "Jwt:Key" "<64+ random characters>" --project src/CodeBac.WebApi
+---
 
-# 2. Run (Development auto-seeds the curriculum when the subject table is empty)
-dotnet run --project src/CodeBac.WebApi --launch-profile http
-# http://localhost:5118/swagger
+## Technology Stack
+
+- **Runtime & Framework:** .NET 10, ASP.NET Core Web API (C# 13)
+- **Database & Persistence:** PostgreSQL (Neon Serverless), Entity Framework Core 10 (Npgsql)
+- **Authentication & Security:** ASP.NET Core Identity, JWT Bearer tokens, HTTP-only refresh cookies, rate limiting
+- **Code Execution Engine:** FastAPI, Python 3.12+, Linux namespace isolation (`unshare`), resource limits
+- **Testing & Verification:** xUnit, `WebApplicationFactory`, pytest, k6 load testing
+- **Containerization & Deployment:** Docker, Render, Neon PostgreSQL
+
+---
+
+## Solution Structure
+
+```
+CodeBac.Backend/
+├── src/
+│   ├── CodeBac.Domain/          # Core domain entities, aggregate roots, specifications, and business rules
+│   ├── CodeBac.Application/     # Application logic, service abstractions, DTOs, and validation
+│   ├── CodeBac.Infrastructure/  # EF Core persistence, Neon DB integration, security, and curriculum seeder
+│   └── CodeBac.WebApi/          # API controllers, middleware, JWT auth, rate limiting, and OpenAPI
+├── runner/                      # Sandboxed Python code execution service (FastAPI)
+├── tests/
+│   ├── CodeBac.Domain.Tests/    # Unit tests for domain logic
+│   ├── CodeBac.IntegrationTests/# End-to-end API integration tests using isolated PostgreSQL
+│   └── load/                    # k6 performance and stress test scenarios
+├── artifacts/                   # Generated schema DDL and OpenAPI 3.0 contract specifications
+├── DEPLOYMENT.md                # Production deployment guide for Render and Neon
+└── Dockerfile                   # Multi-stage production container build
 ```
 
-`appsettings.Local.json` (gitignored) selects `DatabaseProvider: Neon`. See
-[`DEPLOYMENT.md`](DEPLOYMENT.md) for the pooled connection string with pool tuning.
+---
 
-## Curriculum seed
+## Getting Started
 
-`CurriculumSeeder` authors the full Secondary-1 curriculum: **13 units × 3 lessons**,
-39 exercises, **585 questions** (5 Easy / 5 Medium / 5 Hard per lesson), 39 lesson
-quizzes, 65 bilingual glossary terms and 4 milestone badges.
+### Prerequisites
 
-- Runs automatically in Development.
-- Runs in production when `Seed__Curriculum=true` (used by `render.yaml`).
-- Idempotent: content is matched by subject title, badges by title, and the whole pass
-  is serialized by a PostgreSQL advisory lock.
+- [.NET 10 SDK](https://dotnet.microsoft.com/)
+- [PostgreSQL](https://www.postgresql.org/) (local instance or [Neon](https://neon.tech/))
+- [Python 3.12+](https://www.python.org/) (required for running the sandbox runner locally)
 
-## Tests
+### 1. Configure Secrets
+
+Configure development credentials using .NET Secret Manager (avoid committing sensitive keys):
 
 ```bash
-dotnet build
+# Set PostgreSQL connection string
+dotnet user-secrets set "ConnectionStrings:Neon" "<your-neon-or-postgres-connection-string>" --project src/CodeBac.WebApi
+
+# Set JWT secret key (must be 64+ random characters)
+dotnet user-secrets set "Jwt:Key" "<your-secure-jwt-secret-key>" --project src/CodeBac.WebApi
+```
+
+### 2. Run the Web API
+
+```bash
+dotnet run --project src/CodeBac.WebApi --launch-profile http
+```
+
+Once started:
+- API Base URL: `http://localhost:5118`
+- Interactive Swagger UI: `http://localhost:5118/swagger`
+
+### 3. Run the Sandboxed Execution Runner (Optional for Local Coding Exercises)
+
+For testing automated coding exercise submissions in development:
+
+```bash
+cd runner
+pip install -r requirements.txt
+uvicorn main:app --host 0.0.0.0 --port 8199
+```
+
+---
+
+## Curriculum Seeding
+
+The platform includes an automated, idempotent curriculum authoring engine (`CurriculumSeeder`):
+
+- **Scope:** Full Egyptian Secondary-1 curriculum encompassing 13 units, 39 lessons, 39 coding exercises, 585 tiered questions (5 Easy / 5 Medium / 5 Hard per lesson), lesson quizzes, 65 bilingual glossary terms, and milestone badges.
+- **Execution:**
+  - In `Development` environment: runs automatically when the subjects table is empty.
+  - In `Production`: executed conditionally by setting `Seed__Curriculum=true`.
+- **Integrity:** Protected by PostgreSQL advisory locks and natural key matching to guarantee safe, idempotent execution.
+
+---
+
+## Testing
+
+### Integration & Unit Tests
+
+Run the test suite across all projects:
+
+```bash
 dotnet test
 ```
 
-Integration tests use `TestWebApplicationFactory` and the PostgreSQL database from
-`appsettings.Local.json`. Because they write real rows, point them at an isolated
-database (local `codebac_test` or a Neon branch) with `CODEBAC_TEST_CONNECTION` — every
-test host, including the runner-backed one, switches to it. The target database must
-already have the schema (`dotnet ef database update --connection "<same string>"`):
+#### Test Database Isolation
+
+Integration tests run against a real PostgreSQL instance. To avoid altering development data, specify an isolated test database connection via the `CODEBAC_TEST_CONNECTION` environment variable:
 
 ```powershell
+# PowerShell
 $env:CODEBAC_TEST_CONNECTION = "Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=<password>"
 dotnet test
 ```
 
-Without it they fall back to the configured provider (the demo Neon DB). To skip the
-live Neon tests locally, do not configure a connection string —
-`NeonDatabaseConnectionTests` self-skips. Runner HTTP tests need Python + uvicorn and
-skip themselves when either is missing.
+```bash
+# Bash
+export CODEBAC_TEST_CONNECTION="Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=<password>"
+dotnet test
+```
 
-## Defense artifacts & load tests
+### Sandbox Runner Tests
 
-- [`artifacts/codebac_final_schema.sql`](artifacts/codebac_final_schema.sql) — idempotent DDL
-- [`artifacts/openapi.json`](artifacts/openapi.json) — OpenAPI contract
-- [`tests/load/README.md`](tests/load/README.md) — k6 scenarios (browse P95 < 150 ms, dashboard P95 < 400 ms)
-- [`tests/load/RESULTS.md`](tests/load/RESULTS.md) — recorded runs
+```bash
+cd runner
+pytest
+```
 
-## Deployment
+### Performance & Load Testing
 
-Docker → Render, Neon PostgreSQL, Vercel frontend. Full steps, secrets, CORS
-verification, cold-start notes and password rotation: [`DEPLOYMENT.md`](DEPLOYMENT.md).
+Load test scenarios are defined with k6 in `tests/load/`:
+
+```bash
+k6 run tests/load/browse.js
+k6 run tests/load/dashboard.js
+```
+
+Benchmark targets and recorded results are documented in [`tests/load/RESULTS.md`](tests/load/RESULTS.md).
+
+---
+
+## Project Documentation & Artifacts
+
+- **API Specification:** [`artifacts/openapi.json`](artifacts/openapi.json) — Full OpenAPI 3.0 specification
+- **Database Schema:** [`artifacts/codebac_final_schema.sql`](artifacts/codebac_final_schema.sql) — Idempotent DDL migration script
+- **Production Deployment:** [`DEPLOYMENT.md`](DEPLOYMENT.md) — Production setup, Render blueprints, CORS, and secret configuration
+- **Execution Runner:** [`runner/README.md`](runner/README.md) — Security model, sandbox containment, and API contract
