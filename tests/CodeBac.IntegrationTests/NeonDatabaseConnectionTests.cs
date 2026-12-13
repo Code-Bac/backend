@@ -1,8 +1,6 @@
-using System.Data.Common;
 using CodeBac.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -17,26 +15,10 @@ public class NeonDatabaseConnectionTests
     {
         _output = output;
 
-        var dir = AppContext.BaseDirectory;
-        while (!string.IsNullOrEmpty(dir) && !File.Exists(Path.Combine(dir, "src", "CodeBac.WebApi", "appsettings.json")))
-        {
-            var parent = Directory.GetParent(dir);
-            if (parent == null) break;
-            dir = parent.FullName;
-        }
-
-        var appSettingsPath = Path.Combine(dir, "src", "CodeBac.WebApi");
-        var config = new ConfigurationBuilder()
-            .SetBasePath(appSettingsPath)
-            .AddJsonFile("appsettings.json", optional: true)
-            .AddJsonFile("appsettings.Local.json", optional: true)
-            .AddUserSecrets<CodeBac.WebApi.Controllers.HealthController>(optional: true)
-            .AddEnvironmentVariables()
-            .Build();
-
-        _connectionString = config.GetConnectionString("Neon")
-            ?? config.GetConnectionString("DefaultConnection")
-            ?? string.Empty;
+        var configuredTest = Environment.GetEnvironmentVariable("CODEBAC_TEST_CONNECTION");
+        _connectionString = string.IsNullOrWhiteSpace(configuredTest)
+            ? string.Empty
+            : TestConfiguration.EnsureIsolatedTestConnection(configuredTest);
     }
 
     [Fact]

@@ -216,7 +216,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A1 · Consolidate migration history
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** First commit the uncommitted work on a branch. Back up every existing database and record the rows in `__EFMigrationsHistory` for each. Never delete, rename, or rewrite a migration that any of them has applied. Write down how to restore the backup. Then pick one canonical migrations folder, move the untracked quiz migration into it, remove duplicate snapshots/designers, confirm the migrations assembly in `Program.cs`, and verify the history with `dotnet ef migrations list` and `dotnet ef migrations has-pending-model-changes`.
 
@@ -232,7 +232,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### G1 · CI workflow
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `.github/workflows/ci.yml` with restore, build, unit tests, integration tests against a PostgreSQL service (`CODEBAC_TEST_CONNECTION`), an OpenAPI drift check, and artifact upload.
 
@@ -248,7 +248,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### H5 · Demo database hygiene
 
-**Status:** [ ] Not started
+**Status:** [~] Code, tests, and reset docs done — pending manual Neon password rotation
 
 **What to do:** Isolate the demo database from the test database, rotate the Neon password, and document the seed/reset procedure.
 
@@ -1912,9 +1912,9 @@ Full V4 backend is done when all of the following are true:
 
 Execution tasks are listed first; deferred items follow at the end.
 
-- [ ] **A1** — Consolidate migration history
-- [ ] **G1** — CI workflow
-- [ ] **H5** — Demo database hygiene
+- [x] **A1** — Consolidate migration history
+- [x] **G1** — CI workflow
+- [ ] **H5** — Demo database hygiene *(code, isolation tests, and reset docs complete; pending manual Neon password rotation)*
 - [ ] **A2a** — Spec columns and indexes
 - [ ] **A2b** — Soft delete
 - [ ] **A2c** — Resource and revision column alignment

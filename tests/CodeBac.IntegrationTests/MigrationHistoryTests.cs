@@ -70,7 +70,7 @@ public class MigrationHistoryTests
             return;
         }
 
-        var csb = new NpgsqlConnectionStringBuilder(baseConnection);
+        var csb = new NpgsqlConnectionStringBuilder(TestConfiguration.EnsureIsolatedTestConnection(baseConnection));
         if (string.IsNullOrWhiteSpace(explicitConn) &&
             csb.Host?.Contains("neon.tech", StringComparison.OrdinalIgnoreCase) == true)
         {

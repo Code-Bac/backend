@@ -108,19 +108,30 @@ dotnet test
 
 #### Test Database Isolation
 
-Integration tests run against a real PostgreSQL instance. To avoid altering development data, specify an isolated test database connection via the `CODEBAC_TEST_CONNECTION` environment variable:
+Integration tests run against a real PostgreSQL instance and **refuse to start** unless `CODEBAC_TEST_CONNECTION` is set to an isolated database (distinct from `CODEBAC_DEMO_CONNECTION` and `ConnectionStrings:Neon`). Copy [`.env.local.example`](.env.local.example) to `.env.local` (gitignored) for local environment setup:
 
 ```powershell
-# PowerShell
-$env:CODEBAC_TEST_CONNECTION = "Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=<password>"
+# PowerShell (isolated local Postgres / Docker container)
+$env:CODEBAC_TEST_CONNECTION = "Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=postgres"
 dotnet test
 ```
 
 ```bash
 # Bash
-export CODEBAC_TEST_CONNECTION="Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=<password>"
+export CODEBAC_TEST_CONNECTION="Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=postgres"
 dotnet test
 ```
+
+#### Demo Database Reset & Seed Reproduction
+
+To reset the demo database cleanly and reproduce the Secondary-1 seed (13 units, 39 lessons, 39 exercises, 585 questions, 65 glossary terms, 4 milestone badges, and 4 Identity roles):
+
+1. Take a `pg_dump -Fc` backup first (see [`DEPLOYMENT.md`](DEPLOYMENT.md#4-neon-password-rotation--demo-db-reset-do-this-before-the-defense)).
+2. Wipe domain tables in FK order (or recreate a clean Neon branch) and apply migrations:
+   ```bash
+   dotnet ef database update --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi --connection "<DEMO_CONNECTION>"
+   ```
+3. Boot the API once with `Seed__Curriculum=true` (or in `Development` when `SUBJECTS` is empty) and verify `/health` plus counts (`1` subject, `13` units, `39` lessons, `585` questions, `65` glossary terms).
 
 ### Sandbox Runner Tests
 

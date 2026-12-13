@@ -52,8 +52,9 @@ dotnet user-secrets set "ConnectionStrings:Neon" `
 ```
 
 `appsettings.Local.json` sets `"DatabaseProvider": "Neon"`, which selects that
-connection string. For tests, `TestWebApplicationFactory` runs the real host and
-therefore uses the same user-secret.
+connection string for local development. Integration tests require
+`CODEBAC_TEST_CONNECTION` to point at an isolated database and refuse to run against
+`ConnectionStrings:Neon` / `CODEBAC_DEMO_CONNECTION`.
 
 ---
 
@@ -128,15 +129,25 @@ that `/api/v1/auth/login` sets the `refresh_token` cookie (`Secure; SameSite=Non
 
 ---
 
-## 4. Neon password rotation (do this before the defense)
+## 4. Neon password rotation & demo DB reset (do this before the defense)
 
-The credential in `.env.local` / early local secrets predates this work. Rotate it:
+The earlier credential in `.env.local` / local secrets must be rotated before pilot/defense:
 
 1. Neon Console → Project → **Roles** → `neondb_owner` → **Reset password**.
 2. Update the Render secret `ConnectionStrings__DefaultConnection`.
-3. Update local user-secrets (`dotnet user-secrets set ...`).
+3. Update local user-secrets (`dotnet user-secrets set "ConnectionStrings:Neon" "<new-conn>" --project src/CodeBac.WebApi`) and your local gitignored `.env.local` (based on `.env.local.example`).
 4. Redeploy and confirm `/health` + a login round-trip.
 5. Revoke old Render env values; never commit the new password.
+
+### Demo database reset & seed reproduction
+
+Never run integration tests against the demo database (`TestConfiguration` requires `CODEBAC_TEST_CONNECTION` and blocks matching `ConnectionStrings:Neon` / `CODEBAC_DEMO_CONNECTION`). To reset the demo database and reproduce the clean curriculum seed:
+
+1. Take a custom-format backup outside the repo (`pg_dump -Fc --no-owner --no-acl "<UNPOOLED_NEON_URI>" -f backup.dump`) or create a Neon snapshot branch.
+2. Clear derived tables in FK order (keeping `USERS`/`AspNetRoles`/`REFRESH_TOKENS`/`BADGES` if preserving accounts, or starting from a fresh branch):
+   `EXERCISE_SUBMISSIONS` → `EXERCISE_TEST_CASES` → `HINTS` → `EXERCISES`, `QUIZ_ANSWERS` → `QUIZ_ATTEMPTS` → `MOCK_EXAM_ANSWERS` → `MOCK_EXAM_ATTEMPTS` → `QUIZ_QUESTIONS` → `QUIZZES` → `MOCK_EXAM_QUESTIONS` → `MOCK_EXAMS` → `QUESTIONS`, `PROGRESS`, `LEARNING_RECOMMENDATIONS`, `LESSON_GLOSSARY_TERMS` → `GLOSSARY_TERMS` → `LEARNING_RESOURCES` → `SUMMARIES` → `LESSONS` → `UNITS` → `SUBJECTS`, `POINTS_TRANSACTIONS`, `STUDENT_BADGES`, `STREAKS`, `AI_INTERACTIONS`, `CONTENT_REVIEWS` → `CONTENT_REVISIONS`, `COMMUNITY_ANSWERS` → `COMMUNITY_POSTS`, `AUDIT_LOGS`.
+3. Run `dotnet ef database update --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi --connection "<DEMO_CONNECTION>"`.
+4. Start the API once with `Seed__Curriculum=true` (`ASPNETCORE_ENVIRONMENT=Development` also seeds when `SUBJECTS` is empty) and smoke-test `/health` + `GET /api/v1/subjects` (expects 1 subject, 13 units, 39 lessons, 585 questions, 65 glossary terms).
 
 ---
 
