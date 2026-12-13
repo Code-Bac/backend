@@ -470,8 +470,8 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
     {
         await using var db = GetDbContext();
         var studentId = await CreateStudentAsync(db, Guid.NewGuid());
-        // Small bank → curated path; attempt 2 repeats the same 5 questions.
-        var (_, quiz, _) = await CreateQuizAsync(db, easy: 2, medium: 2, hard: 2);
+        // Bank of 5 questions → exhausted after one attempt, so attempt 2 repeats the same 5 questions.
+        var (_, quiz, _) = await CreateQuizAsync(db, easy: 2, medium: 2, hard: 1);
         var client = _factory.CreateAuthenticatedClient(studentId);
 
         var first = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);

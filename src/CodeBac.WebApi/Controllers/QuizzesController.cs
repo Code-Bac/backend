@@ -557,8 +557,8 @@ public class QuizzesController : ControllerBase
 
     /// <summary>
     /// Allocates questions using curated <c>QuizQuestions</c> ordered by <c>OrderIndex</c>,
-    /// falling back to the full lesson pool, with cross-attempt anti-repetition via
-    /// <see cref="TakePreferringUnseen"/>.
+    /// then unseen questions from the full lesson pool (cross-attempt anti-repetition),
+    /// falling back to seen questions only when unseen candidates run short.
     /// </summary>
     private async Task<List<Guid>> AllocateQuestionsAsync(
         Guid quizId,
@@ -575,37 +575,33 @@ public class QuizzesController : ControllerBase
             .Select(q => q.QuestionId)
             .ToListAsync(ct);
 
-        var curatedSource = curated.Count > 0 ? curated : pool.ToList();
-        var chosen = TakePreferringUnseen(curatedSource, seen, QuestionsPerAttempt).ToList();
+        var chosen = new List<Guid>(QuestionsPerAttempt);
 
-        if (chosen.Count < QuestionsPerAttempt)
-        {
-            chosen.AddRange(
-                TakePreferringUnseen(pool.ToList(), seen, QuestionsPerAttempt)
-                    .Where(questionId => !chosen.Contains(questionId)));
-        }
+        // 1. Prefer unseen curated questions, then unseen questions from the lesson pool.
+        AppendUnique(chosen, curated.Where(id => !seen.Contains(id)), QuestionsPerAttempt);
+        AppendUnique(chosen, pool.Where(id => !seen.Contains(id)), QuestionsPerAttempt);
 
-        return chosen.Take(QuestionsPerAttempt).ToList();
+        // 2. Only fall back to previously seen questions if the unseen bank is exhausted.
+        AppendUnique(chosen, curated, QuestionsPerAttempt);
+        AppendUnique(chosen, pool, QuestionsPerAttempt);
+
+        return chosen;
     }
 
-    /// <summary>
-    /// Picks <paramref name="count"/> questions, preferring ones the student has not seen in
-    /// earlier attempts of this quiz (cross-attempt anti-repetition). Falls back to repeats
-    /// only when the unseen bank runs short.
-    /// </summary>
-    private static IEnumerable<Guid> TakePreferringUnseen(
-        IReadOnlyList<Guid> candidates,
-        ISet<Guid> seen,
-        int count)
+    private static void AppendUnique(List<Guid> target, IEnumerable<Guid> candidates, int maxCount)
     {
-        if (count <= 0)
+        foreach (var id in candidates)
         {
-            return [];
-        }
+            if (target.Count >= maxCount)
+            {
+                return;
+            }
 
-        var unseen = candidates.Where(questionId => !seen.Contains(questionId)).ToList();
-        var source = unseen.Count >= count ? unseen : candidates;
-        return source.Take(count);
+            if (!target.Contains(id))
+            {
+                target.Add(id);
+            }
+        }
     }
 
     private static string NormalizeDifficulty(string? difficulty) =>

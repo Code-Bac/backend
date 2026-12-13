@@ -452,8 +452,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        TestConfiguration.ApplyHostOverrides(builder);
+
         builder.ConfigureServices(services =>
         {
+            TestConfiguration.ApplyDatabaseOverride(services);
             TestConfiguration.ApplyJwtFallback(services);
 
             var emailDescriptors = services.Where(d => d.ServiceType == typeof(IEmailSender)).ToList();

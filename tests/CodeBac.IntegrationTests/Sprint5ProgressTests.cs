@@ -264,10 +264,12 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
             CreatedAt = DateTime.UtcNow
         });
 
+        // Unique title so this test never collides with the seeder's "Bronze Achiever" natural key.
+        var badgeTitle = $"Dashboard Bronze {Guid.NewGuid():N}";
         var badge = new Badge
         {
             Id = Guid.NewGuid(),
-            Title = "Bronze Achiever",
+            Title = badgeTitle,
             Description = "Earned 100 points",
             Level = BadgeLevel.Bronze,
             PointsThreshold = 100,
@@ -305,7 +307,7 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
         dashboard.CurrentStreak.Should().Be(4);
         dashboard.LongestStreak.Should().Be(9);
         dashboard.CurrentBadge.Should().NotBeNull();
-        dashboard.CurrentBadge!.Title.Should().Be("Bronze Achiever");
+        dashboard.CurrentBadge!.Title.Should().Be(badgeTitle);
         dashboard.CurrentBadge.Level.Should().Be("Bronze");
         dashboard.CompletedLessons.Should().Be(2);
         dashboard.TotalLessons.Should().BeGreaterThanOrEqualTo(3);

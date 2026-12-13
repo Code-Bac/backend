@@ -6,6 +6,7 @@ using CodeBac.Infrastructure.Persistence;
 using CodeBac.Infrastructure.Persistence.Seeders;
 using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
@@ -111,6 +112,14 @@ builder.Services.AddControllers()
 builder.Services.AddSwaggerServices();
 
 var app = builder.Build();
+
+// ── Identity roles (always ensure required roles exist on clean DBs) ─
+await using (var roleScope = app.Services.CreateAsyncScope())
+{
+    var roleDb = roleScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+    var roleManager = roleScope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+    await IdentityRoleSeeder.EnsureRolesAsync(roleDb, roleManager);
+}
 
 // ── Curriculum seed (Sprint 6) ─────────────────────────────────────
 // Seed:Curriculum=true forces the seed in any environment (used for Render/Neon

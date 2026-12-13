@@ -3224,10 +3224,6 @@
             "type": "integer",
             "format": "int32"
           },
-          "masteryTier": {
-            "type": "string",
-            "nullable": true
-          },
           "startedAt": {
             "type": "string",
             "format": "date-time"
@@ -3370,10 +3366,6 @@
           "maxScore": {
             "type": "integer",
             "format": "int32"
-          },
-          "masteryTier": {
-            "type": "string",
-            "nullable": true
           },
           "attemptsRemaining": {
             "type": "integer",

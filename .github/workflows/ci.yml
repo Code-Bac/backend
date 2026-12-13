@@ -1,0 +1,143 @@
+name: CodeBac CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+  PG_CONNECTION: Host=localhost;Port=5432;Database=codebac_test;Username=postgres;Password=postgres
+  CI_JWT_KEY: Integration_Test_Signing_Key_For_Jwt_Verification_Min_32_Bytes!
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: codebac_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Restore .NET dependencies
+        run: dotnet restore CodeBac.slnx
+
+      - name: Build solution
+        run: dotnet build CodeBac.slnx --no-restore -c Release
+
+      - name: Install EF Core CLI
+        run: dotnet tool install --global dotnet-ef --version 10.*
+
+      - name: Verify no pending EF model changes
+        env:
+          DatabaseProvider: DefaultConnection
+          ConnectionStrings__DefaultConnection: ${{ env.PG_CONNECTION }}
+          Jwt__Key: ${{ env.CI_JWT_KEY }}
+        run: |
+          dotnet ef migrations has-pending-model-changes \
+            --project src/CodeBac.Infrastructure \
+            --startup-project src/CodeBac.WebApi \
+            --no-build --configuration Release
+
+      - name: Apply EF migrations to PostgreSQL service
+        env:
+          DatabaseProvider: DefaultConnection
+          ConnectionStrings__DefaultConnection: ${{ env.PG_CONNECTION }}
+          Jwt__Key: ${{ env.CI_JWT_KEY }}
+        run: |
+          dotnet ef database update \
+            --project src/CodeBac.Infrastructure \
+            --startup-project src/CodeBac.WebApi \
+            --connection "${{ env.PG_CONNECTION }}" \
+            --no-build --configuration Release
+
+      - name: Run domain unit tests
+        run: |
+          dotnet test tests/CodeBac.Domain.Tests/CodeBac.Domain.Tests.csproj \
+            --no-build -c Release \
+            --results-directory TestResults \
+            --logger "trx;LogFileName=domain-tests.trx"
+
+      - name: Install runner dependencies and run runner tests
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r runner/requirements.txt
+          python -m pytest runner/tests/ -q
+
+      - name: Run integration tests
+        env:
+          CODEBAC_TEST_CONNECTION: ${{ env.PG_CONNECTION }}
+          ConnectionStrings__DefaultConnection: ${{ env.PG_CONNECTION }}
+          Jwt__Key: ${{ env.CI_JWT_KEY }}
+        run: |
+          dotnet test tests/CodeBac.IntegrationTests/CodeBac.IntegrationTests.csproj \
+            --no-build -c Release \
+            --results-directory TestResults \
+            --logger "trx;LogFileName=integration-tests.trx"
+
+      - name: Check OpenAPI contract drift
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          ConnectionStrings__DefaultConnection: ${{ env.PG_CONNECTION }}
+          Jwt__Key: ${{ env.CI_JWT_KEY }}
+        run: |
+          mkdir -p artifacts-out
+          (
+            cd src/CodeBac.WebApi
+            exec dotnet bin/Release/net10.0/CodeBac.WebApi.dll --urls http://127.0.0.1:5118
+          ) &
+          API_PID=$!
+          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+
+          READY=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:5118/swagger/v1/swagger.json -o artifacts-out/openapi.generated.json; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$READY" -ne 1 ]; then
+            echo "Swagger endpoint did not become ready in time."
+            exit 1
+          fi
+
+          diff -u artifacts/openapi.json artifacts-out/openapi.generated.json
+
+      - name: Upload test and OpenAPI artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-artifacts
+          if-no-files-found: ignore
+          path: |
+            TestResults/*.trx
+            artifacts-out/openapi.generated.json
