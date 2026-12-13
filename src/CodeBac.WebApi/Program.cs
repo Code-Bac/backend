@@ -43,7 +43,9 @@ if (string.IsNullOrWhiteSpace(connectionString))
 Log.Information("Using database connection: {Provider}", activeProvider ?? "DefaultConnection");
 
 builder.Services.AddDbContext<CodeBacDbContext>(options =>
-    options.UseNpgsql(connectionString));
+    options.UseNpgsql(
+        connectionString,
+        npgsql => npgsql.MigrationsAssembly(typeof(CodeBacDbContext).Assembly.FullName)));
 
 // ── Identity + JWT ─────────────────────────────────────────────────
 builder.Services.AddIdentityServices(builder.Configuration);

@@ -47,7 +47,7 @@ Full V4 is complete when:
 **Out of scope (owned elsewhere):**
 
 - React frontend rendering and UX (FR-CODE-001, FR-LESS-001 rendering, NFR-USAB, NFR-ACCS, NFR-PERF-001).
-- FastAPI AI Service implementation (`C:\...\CodeBac\codebac-ai`) — the backend ships contracts, fakes, and fallbacks; the AI team implements `/internal/*`.
+- FastAPI AI Service implementation (`C:\...\CodeBac\codebac-ai`) — currently provides the RAG Tutor (`POST /tutor/ask` and `GET /lessons`). Personalization/weak topics and any future recommendations are owned by the Main Backend via deterministic calculations (`WeakTopicService`), with no AI recommendations model.
 - Ministry content authoring for Secondary 2.
 - Deferred engine choices (§11.6).
 
@@ -76,7 +76,7 @@ These decisions are fixed. Each is written so implementation is not blocked.
 | **R4** | **Defer** Google OAuth and **all Secondary 2 content**. MVP is **Secondary 1 only**. | `GET /auth/google` remains absent; `AuthResponseDto` stays extensible. No S2 seed, tests, or migration. Inter-school challenges remain deferred. |
 | **R5** | **New-content revisions:** nullable `content_id` plus JSON snapshots. | `ContentRevision.EntityId` becomes `Guid?`; `content_id` becomes nullable; approval creates the entity when `NULL` and updates when populated. **No pre-generated IDs.** See §4.2. |
 | **R6** | **Tests live inside each task.** | Every task below lists its own tests. Phase G closes only CI, concurrency, and coverage gaps. |
-| **R7** | **The AI tutor/recommendations contract is fixed in Phase A with a mock.** | Typed DTOs, `IAiService` methods, and a fake HTTP server in A9; Phase D consumes the contract. The AI team is not on the critical path. |
+| **R7** | **The AI service contract is fixed in Phase A with a mock; personalization/recommendations stay backend-only.** | Typed DTOs, `IAiService` methods, and a fake HTTP server in A9 (noting `codebac-ai` currently exposes RAG Tutor `POST /tutor/ask` and `GET /lessons`). There is **no** AI recommendations model: `WeakTopicService` and any future recommendations (`D1`) run purely on deterministic backend calculations. |
 
 ### 4.2 R5 finding — `NULL` replaces `Guid.Empty`
 
@@ -131,7 +131,7 @@ The table is the canonical order. Task cards in §6 appear in the same order.
 | 10 | A6 | API conventions pass | A3 |
 | 11 | A7 | Idempotency keys for write paths | A1, A3 |
 | 12 | A8 | Content revision identity: nullable `content_id` | A2c |
-| 13 | A9 | AI tutor/recommendations contract and mock | A3 |
+| 13 | A9 | AI service contract and mock (RAG Tutor & proxies) | A3 |
 | 14 | B1 | Exercise terminal states and `Attempted` | A2c, A3 |
 | 15 | B2 | Lesson completion per §9.1 | B1, A7 |
 | 16 | B3 | Quiz score policy and points | A2c, A7 |
@@ -148,7 +148,7 @@ The table is the canonical order. Task cards in §6 appear in the same order.
 | 27 | C5 | Quiz list and quota | B3, A6 |
 | 28 | C6 | Save quiz answers | B3, B6, A7 |
 | 29 | C7 | Mock exam detail | A2c |
-| 30 | D1 | Recommendation pipeline | A9, B3 |
+| 30 | D1 | Recommendation pipeline (backend calculations only) | B3 |
 | 31 | D2 | Tutor contract depth | A9 |
 | 32 | C8 | Tutor history | D2, A6 |
 | 33 | C9 | Recommendations endpoint | D1, A6 |
@@ -197,10 +197,10 @@ The table is the canonical order. Task cards in §6 appear in the same order.
 **Why the order looks the way it does:**
 
 - G1 and H5 come right after A1 so every later PR runs in CI against an isolated database.
-- A1–A9 establish the schema, error contract, auth contract, conventions, idempotency, nullable revision identity, and the fixed AI contract.
+- A1–A9 establish the schema, error contract, auth contract, conventions, idempotency, nullable revision identity, and the fixed AI contract (without any AI recommendations model).
 - B1–B9 enforce the §9 business rules and points invariants before any endpoint exposes them.
-- C1–C7 add the student-facing reads and quiz-answer writes that do not depend on the AI recommendation or tutor contracts.
-- D1 and D2 are placed before C8 and C9 because those endpoints expose recommendation and tutor-history data.
+- C1–C7 add the student-facing reads and quiz-answer writes that do not depend on the recommendation or extended AI tutor contracts.
+- D1 and D2 are placed before C8 and C9 because those endpoints expose backend-calculated recommendation and tutor-history data.
 - C8–C15 complete the student and parent read surface.
 - E1–E16 complete the admin governance and review pipeline. The whole block precedes D5 because generated questions may only become pending revisions and may only be published by the approval pipeline.
 - D4–D6 close the remaining AI features against the completed endpoints and pipeline.
@@ -449,35 +449,35 @@ Each card is one reviewable PR. The card order matches §5.
 
 ---
 
-#### A9 · AI tutor/recommendations contract and mock
+#### A9 · AI service contract and mock (RAG Tutor & proxies)
 
 **Status:** [ ] Not started
 
-**What to do:** Freeze the backend-owned AI contract and ship a deterministic fake so the AI team is not blocking.
+**What to do:** Freeze the backend-owned AI contract and ship a deterministic fake so the AI team is not blocking. Note that `codebac-ai` provides the RAG Tutor (`POST /tutor/ask` and `GET /lessons`); personalization and recommendations are **not** part of the AI service and are handled purely by backend calculations (`WeakTopicService` / `D1`).
 
 **Contract to fix now (§15.7):**
 
 | Call | Request | Response |
 |---|---|---|
-| `POST /internal/tutor` | `{ message, history[], weakTopics[], lessonId?, language }` | `{ answer, sources[{ sourceType, sourceId, title }], outOfScope }` |
+| `POST /tutor/ask` (RAG Tutor on `codebac-ai`) | `{ message, history[], weakTopics[], lessonId?, language }` | `{ answer, sources[{ sourceType, sourceId, title }], outOfScope }` |
+| `GET /lessons` (indexed lessons on `codebac-ai`) | — | `{ lessons[] }` |
 | `POST /internal/code-review` | `{ exerciseStatement, language, sourceCode, testResults }` | `{ feedback }` |
 | `POST /internal/hint` | `{ exerciseStatement, sourceCode?, hintNumber, language }` | `{ hint }` |
-| `POST /internal/recommendations` | `{ weakTopics[], candidateLessons[] }` | `{ recommendations[{ lessonId, reason }] }` |
 | `POST /internal/generate-questions` | `{ lessonId, count, difficulty }` | `{ questions[] }` |
 | `POST /internal/index` | `{ sourceType, sourceId, text, metadata }` | `{ chunksIndexed }` |
 | `GET /internal/health` | — | `{ ok }` |
 
 **Protocol rules:** shared secret in `X-Internal-Key` (from configuration, never logged); `X-Correlation-Id` forwarded; bounded timeout from configuration; errors use the same Problem Details shape; the backend never trusts AI output — validate IDs, cap lengths, and persist sources with the interaction.
 
-**Mock requirements:** deterministic tutor answer with two sources and a forced `outOfScope` mode; hint text differs for hint 1 and hint 2 and the fake can be forced to fail; recommendations echo the first candidate with a reason; question generation returns two valid drafts; code review returns feedback and can be forced to fail.
+**Mock requirements:** deterministic tutor answer with two sources and a forced `outOfScope` mode; hint text differs for hint 1 and hint 2 and the fake can be forced to fail; question generation returns two valid drafts; code review returns feedback and can be forced to fail.
 
-**Files to change:** `src/CodeBac.Application/Interfaces/IAiService.cs`; new/updated `src/CodeBac.Application/DTOs/Ai/*` (`TutorRequestDto`, `TutorResponseDto`, `TutorSourceDto`, `HintRequestDto`, `HintResponseDto`, `CodeReviewRequestDto`, `CodeReviewResponseDto`, `RecommendationRequestDto`, `RecommendationResponseDto`, `RecommendedLessonDto`, `GenerateQuestionsRequestDto`, `GeneratedQuestionDto`, `IndexContentRequestDto`, `IndexContentResponseDto`); `src/CodeBac.Infrastructure/Services/AiServiceClient.cs`; `src/CodeBac.WebApi/Program.cs`; `src/CodeBac.WebApi/Extensions/ServiceCollectionExtensions.cs`; `tests/CodeBac.IntegrationTests/Fakes/FakeAiService.cs` and `FakeAiHandler.cs`; `artifacts/ai-contract/README.md` with JSON examples.
+**Files to change:** `src/CodeBac.Application/Interfaces/IAiService.cs`; new/updated `src/CodeBac.Application/DTOs/Ai/*` (`TutorRequestDto`, `TutorResponseDto`, `TutorSourceDto`, `HintRequestDto`, `HintResponseDto`, `CodeReviewRequestDto`, `CodeReviewResponseDto`, `GenerateQuestionsRequestDto`, `GeneratedQuestionDto`, `IndexContentRequestDto`, `IndexContentResponseDto`); `src/CodeBac.Infrastructure/Services/AiServiceClient.cs`; `src/CodeBac.WebApi/Program.cs`; `src/CodeBac.WebApi/Extensions/ServiceCollectionExtensions.cs`; `tests/CodeBac.IntegrationTests/Fakes/FakeAiService.cs` and `FakeAiHandler.cs`; `artifacts/ai-contract/README.md` with JSON examples.
 
 **Dependencies:** A3.
 
-**Acceptance criteria:** `IAiService` exposes typed methods for all seven calls; the backend compiles and all existing AI paths use the typed client; with `AiService:BaseUrl` unset, tutor, hint, and recommendation paths degrade gracefully; the fake server is reusable by Phase D integration tests.
+**Acceptance criteria:** `IAiService` exposes typed methods for the tutor and remaining AI proxy calls (with zero recommendations AI dependency); the backend compiles and all existing AI paths use the typed client; with `AiService:BaseUrl` unset, tutor and hint paths degrade gracefully; the fake server is reusable by Phase D integration tests.
 
-**Tests:** `AiContractTests.Tutor_RequestResponse_RoundTrips`; `.Tutor_OutOfScope_And_Sources_AreParsed`; `.Hint_HintNumber1_And_2_Differ`; `.Recommendations_EchoCandidate`; `.GenerateQuestions_ReturnsDrafts`; `.Timeout_Returns503_OrFallback`; `.InternalKey_And_CorrelationId_AreSent`.
+**Tests:** `AiContractTests.Tutor_RequestResponse_RoundTrips`; `.Tutor_OutOfScope_And_Sources_AreParsed`; `.Hint_HintNumber1_And_2_Differ`; `.GenerateQuestions_ReturnsDrafts`; `.Timeout_Returns503_OrFallback`; `.InternalKey_And_CorrelationId_AreSent`.
 
 **Phase A gate:** A1–A9 tests green; build 0 warnings and 0 errors; one clean-database migration run; a smoke test of register → login → profile against the fake AI.
 
@@ -805,25 +805,23 @@ Each card is one reviewable PR. The card order matches §5.
 
 ### Phase D — AI features, part 1
 
-#### D1 · Recommendation pipeline
+#### D1 · Recommendation pipeline (backend calculations only)
 
 **Status:** [ ] Not started
 
-**What to do:** Build the recommendation pipeline that feeds C9.
+**What to do:** Build the backend-only recommendation pipeline that feeds C9 without any external AI model.
 
-- Compute weak topics, then candidate lessons from the same unit/lesson pool, excluding completed lessons.
-- Call `/internal/recommendations`; on failure, use a deterministic fallback ranking.
-- Persist rows in `LEARNING_RECOMMENDATIONS`.
-- Queue the work only after the quiz or mock-exam grading transaction commits, and run it in a background worker with retry. Never call the AI service inside the grading transaction.
-- The submit response does not wait for AI: it returns `recommendationsStatus: "pending"` and the client reads the results from `GET /recommendations`.
+- Compute weak topics via `WeakTopicService`, then select and rank candidate lessons from the same unit/lesson pool using deterministic backend rules (error rate severity, lesson order, excluding completed lessons).
+- Persist rows in `LEARNING_RECOMMENDATIONS` with clear reason codes/messages.
+- Recompute or refresh recommendations after quiz or mock-exam grading commits, without calling any external AI service.
 
 **Files to change:** new `src/CodeBac.Application/Interfaces/IRecommendationService.cs` and its Infrastructure implementation; `src/CodeBac.WebApi/Controllers/QuizzesController.cs`, `MockExamsController.cs`, `ProgressController.cs`; `src/CodeBac.Domain/Entities/LearningRecommendation.cs`; `src/CodeBac.Infrastructure/Persistence/Configurations/ProgressConfiguration.cs`; `src/CodeBac.WebApi/appsettings.json`.
 
-**Dependencies:** A9, B3.
+**Dependencies:** B3.
 
-**Acceptance criteria:** A weak topic produces at least one candidate; the AI path persists rows; an AI failure uses the fallback; the submit response returns without waiting for AI; retries do not duplicate rows; completed lessons are excluded.
+**Acceptance criteria:** A weak topic produces at least one candidate; deterministic ranking persists rows in `LEARNING_RECOMMENDATIONS`; no external AI call is made; repeated grading does not duplicate rows; completed lessons are excluded.
 
-**Tests:** `RecommendationTests.WeakTopic_ProducesCandidate`; `.AiPath_PersistsRows`; `.AiFailure_UsesFallback`; `.QuizSubmit_DoesNotWaitForAi`; `.NoAiCallInsideTransaction`; `.Retry_NoDuplicates`; `.CompletedLessons_Excluded`.
+**Tests:** `RecommendationTests.WeakTopic_ProducesCandidate`; `.DeterministicRanking_PersistsRows`; `.Retry_NoDuplicates`; `.CompletedLessons_Excluded`.
 
 ---
 
@@ -1861,7 +1859,7 @@ Order matters. Do not add new migrations before A1.
 
 **External dependencies:**
 
-- AI Service team implements the `/internal/*` endpoints against the A9 contract.
+- AI Service team (`codebac-ai`) provides the RAG Tutor (`POST /tutor/ask`, `GET /lessons`) and any remaining `/internal/*` endpoints against the A9 contract (excluding recommendations).
 - Content team supplies Secondary 1 textbook metadata and, separately, Secondary 2 content.
 - Frontend consumes the contracts; frontend rendering is not part of this plan.
 
@@ -1901,7 +1899,7 @@ Full V4 backend is done when all of the following are true:
 - Every §9 business rule is enforced and tested, including the B2 lesson matrix, quiz policy, hints, expiry, parent linking, leaderboard default, and points invariants.
 - The admin content lifecycle works for all ten content types: create, update, submit, diff, request changes, resubmit, approve, soft delete, restore, and audit.
 - New content approves from `content_id = NULL` and creates exactly one entity; updates do not duplicate.
-- The AI contract is fixed; tutor, hints, code review, recommendations, question generation, and lesson summary work with fakes and deterministic fallbacks.
+- The AI contract is fixed; tutor (via `codebac-ai` RAG Tutor), hints, code review, question generation, and lesson summary work with fakes and deterministic fallbacks, while personalization and recommendations run purely on backend calculations.
 - Resilience, rate limiting, security hardening, reliability, performance, and observability meet their NFR targets.
 - CI is green on a clean clone; the concurrency suite passes; core business logic coverage is at least 80%.
 - OpenAPI, the schema artifact, and the traceability matrix are current.
@@ -1926,7 +1924,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [ ] **A6** — API conventions pass
 - [ ] **A7** — Idempotency keys for write paths
 - [ ] **A8** — Content revision identity: nullable `content_id`
-- [ ] **A9** — AI tutor/recommendations contract and mock
+- [ ] **A9** — AI service contract and mock (RAG Tutor & proxies)
 - [ ] **B1** — Exercise terminal states and `Attempted`
 - [ ] **B2** — Lesson completion per §9.1
 - [ ] **B3** — Quiz score policy and points
@@ -1943,7 +1941,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [ ] **C5** — Quiz list and quota
 - [ ] **C6** — Save quiz answers
 - [ ] **C7** — Mock exam detail
-- [ ] **D1** — Recommendation pipeline
+- [ ] **D1** — Recommendation pipeline (backend calculations only)
 - [ ] **D2** — Tutor contract depth
 - [ ] **C8** — Tutor history
 - [ ] **C9** — Recommendations endpoint

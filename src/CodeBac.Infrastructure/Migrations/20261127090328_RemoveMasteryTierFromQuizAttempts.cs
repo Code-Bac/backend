@@ -1,8 +1,8 @@
-﻿using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace CodeBac.Infrastructure.Persistence.Migrations
+namespace CodeBac.Infrastructure.Migrations
 {
     /// <inheritdoc />
     public partial class RemoveMasteryTierFromQuizAttempts : Migration
