@@ -16,9 +16,12 @@ public class ExerciseConfiguration : IEntityTypeConfiguration<Exercise>
         e.Property(x => x.Description).HasColumnName("description").IsRequired();
         e.Property(x => x.StarterCode).HasColumnName("starter_code");
         e.Property(x => x.SolutionCode).HasColumnName("solution_code").IsRequired();
+        e.Property(x => x.Difficulty).HasColumnName("difficulty").HasMaxLength(50);
         e.Property(x => x.OrderIndex).HasColumnName("order_index");
         e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        e.HasIndex(x => x.LessonId)
+            .HasDatabaseName("IX_EXERCISES_lesson_id");
         e.HasOne(x => x.Lesson).WithMany(x => x.Exercises)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
         e.HasQueryFilter(x => !x.IsDeleted);

@@ -135,6 +135,8 @@ public static class CurriculumSeeder
                     TitleAr = lessonDef.TitleAr,
                     TitleEn = lessonDef.TitleEn,
                     Content = lessonDef.ContentMarkdown,
+                    TextbookReference = lessonDef.TextbookReference,
+                    EstimatedDuration = lessonDef.EstimatedDuration,
                     OrderIndex = lessonIndex + 1,
                     CreatedAt = now
                 };
@@ -171,6 +173,7 @@ public static class CurriculumSeeder
                         Description = exerciseDef.Description,
                         StarterCode = exerciseDef.StarterCode,
                         SolutionCode = exerciseDef.SolutionCode,
+                        Difficulty = exerciseDef.Difficulty,
                         OrderIndex = exerciseIndex + 1,
                         CreatedAt = now
                     };
@@ -220,6 +223,7 @@ public static class CurriculumSeeder
                         QuestionText = questionDef.Text,
                         QuestionType = "MultipleChoice",
                         Difficulty = questionDef.Difficulty,
+                        TextbookReference = questionDef.TextbookReference,
                         Explanation = questionDef.Explanation,
                         CreatedAt = now
                     };

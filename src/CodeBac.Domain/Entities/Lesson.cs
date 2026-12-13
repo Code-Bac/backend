@@ -8,6 +8,8 @@ public class Lesson : BaseEntity, ISoftDeletable
     public string TitleAr { get; set; } = string.Empty;
     public string TitleEn { get; set; } = string.Empty;
     public string? Content { get; set; }
+    public string? TextbookReference { get; set; }
+    public int? EstimatedDuration { get; set; }
     public int OrderIndex { get; set; }
     public bool IsDeleted { get; set; }
     public DateTime? UpdatedAt { get; set; }

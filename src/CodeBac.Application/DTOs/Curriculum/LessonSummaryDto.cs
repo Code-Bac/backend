@@ -8,6 +8,8 @@ public record LessonSummaryDto(
     string TitleEn,
     int OrderIndex,
     ProgressStatus Status,
-    bool HasExercises
+    bool HasExercises,
+    string? TextbookReference = null,
+    int? EstimatedDuration = null
 );
 

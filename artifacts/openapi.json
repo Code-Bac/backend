@@ -2372,6 +2372,10 @@
               "$ref": "#/components/schemas/VisibleTestCaseDto"
             },
             "nullable": true
+          },
+          "difficulty": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2674,6 +2678,15 @@
           },
           "status": {
             "$ref": "#/components/schemas/ProgressStatus"
+          },
+          "textbookReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "estimatedDuration": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -2702,6 +2715,15 @@
           },
           "hasExercises": {
             "type": "boolean"
+          },
+          "textbookReference": {
+            "type": "string",
+            "nullable": true
+          },
+          "estimatedDuration": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false

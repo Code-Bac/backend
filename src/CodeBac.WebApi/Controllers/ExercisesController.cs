@@ -79,7 +79,8 @@ public class ExercisesController : ControllerBase
             SubmissionsUsed: used,
             SubmissionsRemaining: remaining,
             IsSolved: isSolved,
-            TestCases: visibleTestCases
+            TestCases: visibleTestCases,
+            Difficulty: exercise.Difficulty
         ));
     }
 

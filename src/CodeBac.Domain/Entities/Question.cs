@@ -9,6 +9,7 @@ public class Question : BaseEntity, ISoftDeletable
     public string QuestionType { get; set; } = string.Empty;
     public string Difficulty { get; set; } = string.Empty;
     public string? Explanation { get; set; }
+    public string? TextbookReference { get; set; }
     public bool IsDeleted { get; set; }
 
     // Navigation

@@ -51,10 +51,14 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         e.Property(x => x.TitleAr).HasColumnName("title_ar").IsRequired();
         e.Property(x => x.TitleEn).HasColumnName("title_en").IsRequired();
         e.Property(x => x.Content).HasColumnName("content");
+        e.Property(x => x.TextbookReference).HasColumnName("textbook_reference").HasMaxLength(200);
+        e.Property(x => x.EstimatedDuration).HasColumnName("estimated_duration");
         e.Property(x => x.OrderIndex).HasColumnName("order_index");
         e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        e.HasIndex(x => new { x.UnitId, x.OrderIndex })
+            .HasDatabaseName("IX_LESSONS_unit_id_order_index");
         e.HasOne(x => x.Unit).WithMany(x => x.Lessons)
             .HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade);
         e.HasQueryFilter(x => !x.IsDeleted);

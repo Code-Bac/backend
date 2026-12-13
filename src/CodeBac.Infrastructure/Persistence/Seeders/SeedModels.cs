@@ -22,7 +22,9 @@ internal sealed record SeedLesson(
     string TitleEn,
     string ContentMarkdown,
     SeedExercise[] Exercises,
-    SeedQuestion[] Questions);
+    SeedQuestion[] Questions,
+    string? TextbookReference = null,
+    int? EstimatedDuration = null);
 
 internal sealed record SeedExercise(
     string Title,
@@ -31,7 +33,8 @@ internal sealed record SeedExercise(
     string SolutionCode,
     SeedTestCase[] TestCases,
     string Hint1,
-    string Hint2);
+    string Hint2,
+    string? Difficulty = null);
 
 internal sealed record SeedTestCase(
     string Input,
@@ -43,7 +46,8 @@ internal sealed record SeedQuestion(
     string Difficulty, // Easy | Medium | Hard
     string[] Options,
     int CorrectIndex,
-    string Explanation);
+    string Explanation,
+    string? TextbookReference = null);
 
 internal sealed record SeedGlossaryTerm(
     string TermAr,

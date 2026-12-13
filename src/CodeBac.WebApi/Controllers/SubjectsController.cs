@@ -117,7 +117,9 @@ public class SubjectsController : ControllerBase
                                 .Select(p => p.Status)
                                 .FirstOrDefault())
                             : ProgressStatus.NotStarted,
-                        l.Exercises.Any(e => !e.IsDeleted)
+                        l.Exercises.Any(e => !e.IsDeleted),
+                        l.TextbookReference,
+                        l.EstimatedDuration
                     ))
                     .ToList()
             ))

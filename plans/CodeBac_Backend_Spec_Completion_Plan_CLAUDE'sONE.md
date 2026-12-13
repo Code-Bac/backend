@@ -264,7 +264,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A2a · Spec columns and indexes
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add the missing columns and indexes required by §14.4 and the student read paths.
 
@@ -1915,7 +1915,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A1** — Consolidate migration history
 - [x] **G1** — CI workflow
 - [ ] **H5** — Demo database hygiene *(code, isolation tests, and reset docs complete; pending manual Neon password rotation)*
-- [ ] **A2a** — Spec columns and indexes
+- [x] **A2a** — Spec columns and indexes
 - [ ] **A2b** — Soft delete
 - [ ] **A2c** — Resource and revision column alignment
 - [ ] **A3** — RFC 7807 error contract

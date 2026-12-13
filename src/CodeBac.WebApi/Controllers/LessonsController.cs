@@ -125,7 +125,9 @@ public class LessonsController : ControllerBase
             resourcesDto,
             glossaryDto,
             exerciseCount,
-            currentStatus
+            currentStatus,
+            lesson.TextbookReference,
+            lesson.EstimatedDuration
         );
 
         return Ok(result);

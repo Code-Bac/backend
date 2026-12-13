@@ -151,4 +151,42 @@ public class CurriculumSeederTests : IClassFixture<TestWebApplicationFactory>
         var titles = await db.Badges.AsNoTracking().Select(b => b.Title).ToListAsync();
         titles.Should().Contain(seededTitles);
     }
+
+    [Fact]
+    public async Task Seed_StillPasses_AfterAlignment()
+    {
+        await using var db = GetDbContext();
+
+        await CurriculumSeeder.SeedAsync(db);
+
+        var subject = await db.Subjects.AsNoTracking().SingleAsync(s => s.TitleEn == CurriculumSeeder.SeedSubjectTitleEn);
+        var unitIds = await db.Units.AsNoTracking()
+            .Where(u => u.SubjectId == subject.Id)
+            .Select(u => u.Id)
+            .ToListAsync();
+        unitIds.Should().HaveCount(13);
+
+        var lessons = await db.Lessons.AsNoTracking()
+            .Where(l => unitIds.Contains(l.UnitId))
+            .ToListAsync();
+        lessons.Should().HaveCount(39);
+        lessons.Should().AllSatisfy(l =>
+        {
+            l.TextbookReference.Should().BeNull();
+            l.EstimatedDuration.Should().BeNull();
+        });
+
+        var lessonIds = lessons.Select(l => l.Id).ToList();
+        var questions = await db.Questions.AsNoTracking()
+            .Where(q => lessonIds.Contains(q.LessonId))
+            .ToListAsync();
+        questions.Should().HaveCount(585);
+        questions.Should().AllSatisfy(q => q.TextbookReference.Should().BeNull());
+
+        var exercises = await db.Exercises.AsNoTracking()
+            .Where(e => lessonIds.Contains(e.LessonId))
+            .ToListAsync();
+        exercises.Should().NotBeEmpty();
+        exercises.Should().AllSatisfy(e => e.Difficulty.Should().BeNull());
+    }
 }

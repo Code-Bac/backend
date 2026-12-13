@@ -14,6 +14,8 @@ public record LessonDetailDto(
     List<LearningResourceDto> Resources,
     List<GlossaryTermDto> GlossaryTerms,
     int ExerciseCount,
-    ProgressStatus Status
+    ProgressStatus Status,
+    string? TextbookReference = null,
+    int? EstimatedDuration = null
 );
 

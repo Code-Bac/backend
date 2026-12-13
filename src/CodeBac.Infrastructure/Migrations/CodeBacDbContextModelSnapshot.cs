@@ -334,6 +334,11 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("Difficulty")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("difficulty");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
@@ -362,7 +367,8 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("LessonId");
+                    b.HasIndex("LessonId")
+                        .HasDatabaseName("IX_EXERCISES_lesson_id");
 
                     b.ToTable("EXERCISES", (string)null);
                 });
@@ -698,6 +704,10 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<int?>("EstimatedDuration")
+                        .HasColumnType("integer")
+                        .HasColumnName("estimated_duration");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("boolean")
                         .HasColumnName("is_deleted");
@@ -705,6 +715,11 @@ namespace CodeBac.Infrastructure.Migrations
                     b.Property<int>("OrderIndex")
                         .HasColumnType("integer")
                         .HasColumnName("order_index");
+
+                    b.Property<string>("TextbookReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("textbook_reference");
 
                     b.Property<string>("TitleAr")
                         .IsRequired()
@@ -726,7 +741,8 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UnitId");
+                    b.HasIndex("UnitId", "OrderIndex")
+                        .HasDatabaseName("IX_LESSONS_unit_id_order_index");
 
                     b.ToTable("LESSONS", (string)null);
                 });
@@ -1069,9 +1085,15 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("question_type");
 
+                    b.Property<string>("TextbookReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("textbook_reference");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("LessonId");
+                    b.HasIndex("LessonId")
+                        .HasDatabaseName("IX_QUESTIONS_lesson_id");
 
                     b.ToTable("QUESTIONS", (string)null);
                 });

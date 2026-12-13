@@ -17,6 +17,7 @@ public record ExerciseDetailDto(
     int SubmissionsUsed,
     int SubmissionsRemaining,
     bool IsSolved,
-    List<VisibleTestCaseDto> TestCases
+    List<VisibleTestCaseDto> TestCases,
+    string? Difficulty = null
 );
 

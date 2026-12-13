@@ -16,8 +16,11 @@ public class QuestionConfiguration : IEntityTypeConfiguration<Question>
         e.Property(x => x.QuestionType).HasColumnName("question_type").IsRequired();
         e.Property(x => x.Difficulty).HasColumnName("difficulty").IsRequired();
         e.Property(x => x.Explanation).HasColumnName("explanation");
+        e.Property(x => x.TextbookReference).HasColumnName("textbook_reference").HasMaxLength(200);
         e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        e.HasIndex(x => x.LessonId)
+            .HasDatabaseName("IX_QUESTIONS_lesson_id");
         e.HasOne(x => x.Lesson).WithMany(x => x.Questions)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
         e.HasQueryFilter(x => !x.IsDeleted);

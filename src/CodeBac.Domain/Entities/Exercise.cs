@@ -9,6 +9,7 @@ public class Exercise : BaseEntity, ISoftDeletable
     public string Description { get; set; } = string.Empty;
     public string? StarterCode { get; set; }
     public string SolutionCode { get; set; } = string.Empty;
+    public string? Difficulty { get; set; }
     public int OrderIndex { get; set; }
     public bool IsDeleted { get; set; }
 
