@@ -508,4 +508,18 @@ secrets.json
 # AI Response and generator output
 AI Response/
 
+# AI / Agent local files and session state
+.zcode/
+.agent/
+.agents/
+.antigravity/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.kilocode/
+.opencode/
+.roo/
+.windsurf/
+
 

@@ -10,7 +10,6 @@ public record QuizAttemptDto(
     int AttemptNumber,
     string Status,
     int MaxScore,
-    string? MasteryTier,
     DateTime StartedAt,
     DateTime ExpiresAt,
     int RemainingSeconds,

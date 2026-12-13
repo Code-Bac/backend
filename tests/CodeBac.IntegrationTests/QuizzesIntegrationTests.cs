@@ -158,7 +158,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task StartQuiz_AllocatesFivePlaceholders_LocksMasteryTier_AndComputesMaxScore()
+    public async Task StartQuiz_AllocatesFivePlaceholders_AndComputesMaxScore()
     {
         await using var db = GetDbContext();
         var studentId = await CreateStudentAsync(db, Guid.NewGuid());
@@ -171,12 +171,11 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
         var result = await response.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
         result.Should().NotBeNull();
         result!.AttemptNumber.Should().Be(1);
-        result.MasteryTier.Should().Be("Foundational");
         result.DurationMinutes.Should().Be(15);
         result.QuestionsAllocated.Should().Be(QuestionsPerAttempt);
 
-        // Foundational mix: 3 Easy (3 pts) + 2 Medium (5 pts) = 19
-        result.MaxScore.Should().Be(19);
+        // Flat 5 pts/question × 5 questions = 25
+        result.MaxScore.Should().Be(25);
 
         var placeholders = await db.QuizAnswers
             .Where(a => a.AttemptId == result.AttemptId)
@@ -190,12 +189,6 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
         attempt.Status.Should().Be(QuizAttemptStatus.InProgress);
         attempt.AttemptNumber.Should().Be(1);
         attempt.MaxScore.Should().Be(result.MaxScore);
-        attempt.MasteryTier.Should().Be("Foundational");
-
-        var logged = await db.AiInteractions
-            .Where(i => i.StudentId == studentId && i.Prompt == "QUIZ_MASTERY_EVALUATION")
-            .ToListAsync();
-        logged.Should().HaveCount(1);
     }
 
     [Fact]
@@ -233,8 +226,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
             QuizId = quiz.Id,
             Status = QuizAttemptStatus.InProgress,
             AttemptNumber = 1,
-            MaxScore = 19,
-            MasteryTier = "Foundational",
+            MaxScore = 25,
             StartedAt = DateTime.UtcNow.AddMinutes(-30),
             CreatedAt = DateTime.UtcNow.AddMinutes(-30)
         };
@@ -261,7 +253,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task StartQuiz_ReusesLockedMasteryTier_OnLaterAttempts()
+    public async Task StartQuiz_SecondAttempt_AllocatesStandardQuestionsWithFlatMaxScore()
     {
         await using var db = GetDbContext();
         var studentId = await CreateStudentAsync(db, Guid.NewGuid());
@@ -276,8 +268,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
             Status = QuizAttemptStatus.Submitted,
             AttemptNumber = 1,
             Score = 5,
-            MaxScore = 19,
-            MasteryTier = "Advanced",
+            MaxScore = 25,
             StartedAt = DateTime.UtcNow.AddMinutes(-20),
             SubmittedAt = DateTime.UtcNow.AddMinutes(-10),
             CreatedAt = DateTime.UtcNow.AddMinutes(-20)
@@ -290,10 +281,9 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
 
         var result = await response.Content.ReadFromJsonAsync<QuizResultDto>(TestJson.Options);
         result!.AttemptNumber.Should().Be(2);
-        result.MasteryTier.Should().Be("Advanced", "the tier locked on Attempt 1 must not be re-derived");
-
-        // Advanced mix: 1 Easy (3) + 2 Medium (5) + 2 Hard (8) = 29
-        result.MaxScore.Should().Be(29);
+        // Flat 5 pts/question × 5 questions = 25
+        result.MaxScore.Should().Be(25);
+        result.QuestionsAllocated.Should().Be(QuestionsPerAttempt);
     }
 
     [Fact]
@@ -314,8 +304,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
                 Status = QuizAttemptStatus.Submitted,
                 AttemptNumber = attemptNumber,
                 Score = 10,
-                MaxScore = 19,
-                MasteryTier = "Foundational",
+                MaxScore = 25,
                 StartedAt = DateTime.UtcNow.AddMinutes(-attemptNumber * 20),
                 SubmittedAt = DateTime.UtcNow.AddMinutes(-attemptNumber * 10),
                 CreatedAt = DateTime.UtcNow.AddMinutes(-attemptNumber * 20)
@@ -416,7 +405,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
     {
         await using var db = GetDbContext();
         var studentId = await CreateStudentAsync(db, Guid.NewGuid());
-        var (_, quiz, _) = await CreateQuizAsync(db); // adaptive: 3 Easy + 2 Medium → max 19
+        var (_, quiz, _) = await CreateQuizAsync(db); // 5 questions, flat 5 pts each → max 25
         var client = _factory.CreateAuthenticatedClient(studentId);
 
         var start = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
@@ -439,16 +428,16 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
         result.Should().NotBeNull();
         result!.Status.Should().Be("Submitted");
         result.Score.Should().Be(started.MaxScore);
-        result.MaxScore.Should().Be(19);
+        result.MaxScore.Should().Be(25);
         result.CorrectCount.Should().Be(QuestionsPerAttempt);
-        result.PointsAwarded.Should().Be(19);
+        result.PointsAwarded.Should().Be(25);
         result.Feedback.Should().HaveCount(QuestionsPerAttempt);
         result.Feedback.Should().OnlyContain(f => f.IsCorrect && f.CorrectOptionId != null);
 
         var attempt = await db.QuizAttempts.SingleAsync(a => a.Id == started.AttemptId);
         attempt.Status.Should().Be(QuizAttemptStatus.Submitted);
         attempt.SubmittedAt.Should().NotBeNull();
-        attempt.Score.Should().Be(19);
+        attempt.Score.Should().Be(25);
 
         var answers = await db.QuizAnswers
             .AsNoTracking()
@@ -460,12 +449,12 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
             .Where(p => p.StudentId == studentId && p.Reason.StartsWith($"quizq:{quiz.Id}:"))
             .ToListAsync();
         ledger.Should().HaveCount(QuestionsPerAttempt);
-        ledger.Sum(p => p.Points).Should().Be(19);
+        ledger.Sum(p => p.Points).Should().Be(25);
 
         var profile = await db.StudentProfiles
             .AsNoTracking()
             .SingleAsync(p => p.StudentId == studentId);
-        profile.TotalPoints.Should().Be(19);
+        profile.TotalPoints.Should().Be(25);
 
         var resubmit = await client.PostAsJsonAsync(
             $"/api/v1/quizzes/{quiz.Id}/attempts/{started.AttemptId}/submit",
@@ -481,7 +470,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
     {
         await using var db = GetDbContext();
         var studentId = await CreateStudentAsync(db, Guid.NewGuid());
-        // Small bank → curated (non-adaptive) path; attempt 2 repeats the same 5 questions.
+        // Small bank → curated path; attempt 2 repeats the same 5 questions.
         var (_, quiz, _) = await CreateQuizAsync(db, easy: 2, medium: 2, hard: 2);
         var client = _factory.CreateAuthenticatedClient(studentId);
 
@@ -500,7 +489,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
             TestJson.Options);
         firstSubmit.StatusCode.Should().Be(HttpStatusCode.OK);
         var firstResult = await firstSubmit.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
-        firstResult!.PointsAwarded.Should().Be(24); // 2*3 + 2*5 + 1*8
+        firstResult!.PointsAwarded.Should().Be(25); // 5 pts × 5 questions
 
         var second = await client.PostAsync($"/api/v1/quizzes/{quiz.Id}/start", null);
         second.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -519,13 +508,13 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
         secondSubmit.StatusCode.Should().Be(HttpStatusCode.OK);
         var secondResult = await secondSubmit.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
 
-        secondResult!.Score.Should().Be(24);
+        secondResult!.Score.Should().Be(25);
         secondResult!.PointsAwarded.Should().Be(0, "points are awarded once per (student, question)");
 
         var profile = await db.StudentProfiles
             .AsNoTracking()
             .SingleAsync(p => p.StudentId == studentId);
-        profile.TotalPoints.Should().Be(24);
+        profile.TotalPoints.Should().Be(25);
 
         var ledger = await db.PointsTransactions
             .Where(p => p.StudentId == studentId && p.Reason.StartsWith($"quizq:{quiz.Id}:"))
@@ -551,8 +540,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
 
         // Answer only the first allocated question correctly.
         var target = allocated[0];
-        var targetPoints = db.Questions.Where(q => q.Id == target.QuestionId)
-            .Select(q => q.Difficulty).Single() == "Easy" ? 3 : 5;
+        var targetPoints = 5; // flat points per question
 
         var submit = await client.PostAsJsonAsync(
             $"/api/v1/quizzes/{quiz.Id}/attempts/{started!.AttemptId}/submit",
@@ -591,8 +579,7 @@ public class QuizzesIntegrationTests : IClassFixture<TestWebApplicationFactory>
             QuizId = quiz.Id,
             Status = QuizAttemptStatus.InProgress,
             AttemptNumber = 1,
-            MaxScore = 19,
-            MasteryTier = "Foundational",
+            MaxScore = 25,
             StartedAt = DateTime.UtcNow.AddMinutes(-30),
             CreatedAt = DateTime.UtcNow.AddMinutes(-30)
         };

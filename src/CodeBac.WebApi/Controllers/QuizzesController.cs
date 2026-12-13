@@ -21,10 +21,6 @@ public class QuizzesController : ControllerBase
     /// <summary>Fixed allocation size per attempt (Sprint 4.1).</summary>
     private const int QuestionsPerAttempt = 5;
 
-    private const string MasteryFoundational = "Foundational";
-    private const string MasteryProficient = "Proficient";
-    private const string MasteryAdvanced = "Advanced";
-
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly AssessmentOptions _options;
@@ -172,22 +168,19 @@ public class QuizzesController : ControllerBase
             }
 
             var attemptNumber = consumedAttempts + 1;
-            var masteryTier = await ResolveMasteryTierAsync(studentId, quiz, now, ct);
 
-            var poolRows = await _db.Questions
+            var pool = await _db.Questions
                 .AsNoTracking()
                 .Where(q => q.LessonId == quiz.LessonId && !q.IsDeleted)
-                .Select(q => new { q.Id, q.Difficulty })
+                .Select(q => q.Id)
                 .ToListAsync(ct);
 
-            if (poolRows.Count == 0)
+            if (pool.Count == 0)
             {
                 throw new ConflictException(
                     "No questions are available for this quiz.",
                     "QUIZ_BANK_EMPTY");
             }
-
-            var pool = poolRows.Select(q => new QuestionBankItem(q.Id, NormalizeDifficulty(q.Difficulty))).ToList();
 
             var alreadyAssigned = await _db.QuizAnswers
                 .AsNoTracking()
@@ -196,7 +189,7 @@ public class QuizzesController : ControllerBase
                 .Distinct()
                 .ToListAsync(ct);
 
-            var (allocated, usedAdaptive) = await AllocateQuestionsAsync(id, masteryTier, pool, alreadyAssigned, ct);
+            var allocated = await AllocateQuestionsAsync(id, pool, alreadyAssigned, ct);
 
             if (allocated.Count == 0)
             {
@@ -205,8 +198,7 @@ public class QuizzesController : ControllerBase
                     "QUIZ_BANK_EMPTY");
             }
 
-            var difficultyById = pool.ToDictionary(q => q.Id, q => q.Difficulty);
-            var maxScore = allocated.Sum(questionId => _options.Quiz.GetPoints(difficultyById[questionId]));
+            var maxScore = allocated.Count * _options.Quiz.GetPoints(null);
 
             var attempt = new QuizAttempt
             {
@@ -215,7 +207,6 @@ public class QuizzesController : ControllerBase
                 Status = QuizAttemptStatus.InProgress,
                 AttemptNumber = attemptNumber,
                 MaxScore = maxScore,
-                MasteryTier = masteryTier,
                 StartedAt = now,
                 CreatedAt = now
             };
@@ -239,8 +230,8 @@ public class QuizzesController : ControllerBase
             await tx.CommitAsync(ct);
 
             _logger.LogInformation(
-                "Started quiz attempt {AttemptNumber} ({AttemptId}) for student {StudentId} on quiz {QuizId}. Adaptive={Adaptive}, Tier={Tier}, MaxScore={MaxScore}.",
-                attemptNumber, attempt.Id, studentId, id, usedAdaptive, masteryTier, maxScore);
+                "Started quiz attempt {AttemptNumber} ({AttemptId}) for student {StudentId} on quiz {QuizId}. MaxScore={MaxScore}.",
+                attemptNumber, attempt.Id, studentId, id, maxScore);
 
             result = new QuizResultDto(
                 attempt.Id,
@@ -248,7 +239,6 @@ public class QuizzesController : ControllerBase
                 attempt.StartedAt,
                 durationMinutes,
                 maxScore,
-                masteryTier,
                 Math.Max(0, maxAttempts - attemptNumber),
                 allocated.Count);
         }
@@ -314,8 +304,7 @@ public class QuizzesController : ControllerBase
             .ToListAsync(ct);
 
         var questions = answers
-            .OrderBy(a => DifficultyRank(NormalizeDifficulty(a.Difficulty)))
-            .ThenBy(a => a.QuestionId)
+            .OrderBy(a => a.QuestionId)
             .Select((a, index) => new QuizQuestionDto(
                 a.QuestionId,
                 a.Text,
@@ -332,7 +321,6 @@ public class QuizzesController : ControllerBase
             attempt.AttemptNumber,
             attempt.Status.ToString(),
             attempt.MaxScore,
-            attempt.MasteryTier,
             attempt.StartedAt,
             expiresAt,
             remainingSeconds,
@@ -465,8 +453,7 @@ public class QuizzesController : ControllerBase
             int correctCount = 0;
             int score = 0;
 
-            foreach (var row in allocated.OrderBy(a => DifficultyRank(NormalizeDifficulty(a.Question.Difficulty)))
-                         .ThenBy(a => a.QuestionId))
+            foreach (var row in allocated.OrderBy(a => a.QuestionId))
             {
                 submittedByQuestion.TryGetValue(row.QuestionId, out var selectedOptionId);
 
@@ -482,7 +469,7 @@ public class QuizzesController : ControllerBase
                 var isCorrect = selectedOptionId.HasValue &&
                                 row.Question.Options.Any(o => o.Id == selectedOptionId.Value && o.IsCorrect);
                 var correctOptionId = row.Question.Options.FirstOrDefault(o => o.IsCorrect)?.Id;
-                var pointsPossible = _options.Quiz.GetPoints(NormalizeDifficulty(row.Question.Difficulty));
+                var pointsPossible = _options.Quiz.GetPoints(null);
                 var pointsEarned = isCorrect ? pointsPossible : 0;
 
                 row.SelectedOptionId = selectedOptionId;
@@ -566,128 +553,39 @@ public class QuizzesController : ControllerBase
         return Ok(result with { AttemptsRemaining = attemptsRemaining });
     }
 
-    // ── Mastery tier ───────────────────────────────────────────────────
-
-    /// <summary>
-    /// Attempt 1 derives the tier from prior submitted attempts and locks it; later attempts
-    /// reuse the locked tier so a student cannot throw Attempt 1 to unlock easier questions.
-    /// </summary>
-    private async Task<string> ResolveMasteryTierAsync(Guid studentId, Quiz quiz, DateTime now, CancellationToken ct)
-    {
-        var lockedTier = await _db.QuizAttempts
-            .AsNoTracking()
-            .Where(a => a.StudentId == studentId && a.QuizId == quiz.Id && a.MasteryTier != null)
-            .OrderBy(a => a.AttemptNumber)
-            .Select(a => a.MasteryTier)
-            .FirstOrDefaultAsync(ct);
-
-        if (!string.IsNullOrWhiteSpace(lockedTier))
-        {
-            return lockedTier!;
-        }
-
-        var history = await _db.QuizAttempts
-            .AsNoTracking()
-            .Where(a => a.StudentId == studentId && a.SubmittedAt != null && a.MaxScore > 0)
-            .Select(a => new { a.Score, a.MaxScore })
-            .ToListAsync(ct);
-
-        var tier = MasteryFoundational;
-        if (history.Count > 0)
-        {
-            var totalMaxScore = history.Sum(a => (decimal)a.MaxScore);
-            var accuracy = totalMaxScore > 0
-                ? history.Sum(a => a.Score) / totalMaxScore
-                : 0m;
-
-            tier = accuracy switch
-            {
-                >= 0.80m => MasteryAdvanced,
-                >= 0.50m => MasteryProficient,
-                _ => MasteryFoundational
-            };
-        }
-
-        _db.AiInteractions.Add(new AiInteraction
-        {
-            StudentId = studentId,
-            LessonId = quiz.LessonId,
-            Prompt = "QUIZ_MASTERY_EVALUATION",
-            Response = tier,
-            CreatedAt = now
-        });
-
-        return tier;
-    }
-
     // ── Question allocation ────────────────────────────────────────────
 
-    private sealed record QuestionBankItem(Guid Id, string Difficulty);
-
-    private async Task<(List<Guid> QuestionIds, bool Adaptive)> AllocateQuestionsAsync(
+    /// <summary>
+    /// Allocates questions using curated <c>QuizQuestions</c> ordered by <c>OrderIndex</c>,
+    /// falling back to the full lesson pool, with cross-attempt anti-repetition via
+    /// <see cref="TakePreferringUnseen"/>.
+    /// </summary>
+    private async Task<List<Guid>> AllocateQuestionsAsync(
         Guid quizId,
-        string masteryTier,
-        IReadOnlyList<QuestionBankItem> pool,
+        IReadOnlyList<Guid> pool,
         IReadOnlyCollection<Guid> alreadyAssigned,
         CancellationToken ct)
     {
-        var byTier = pool
-            .GroupBy(q => q.Difficulty)
-            .ToDictionary(g => g.Key, g => g.Select(q => q.Id).ToList());
-
-        var mix = MixFor(masteryTier);
         var seen = alreadyAssigned as ISet<Guid> ?? alreadyAssigned.ToHashSet();
 
-        var adaptiveActivated = _options.Quiz.IsAdaptive
-            && mix.All(m => byTier.TryGetValue(m.Tier, out var ids) && ids.Count >= _options.Quiz.MinimumBankPerTier);
+        var curated = await _db.QuizQuestions
+            .AsNoTracking()
+            .Where(q => q.QuizId == quizId)
+            .OrderBy(q => q.OrderIndex)
+            .Select(q => q.QuestionId)
+            .ToListAsync(ct);
 
-        if (!adaptiveActivated)
+        var curatedSource = curated.Count > 0 ? curated : pool.ToList();
+        var chosen = TakePreferringUnseen(curatedSource, seen, QuestionsPerAttempt).ToList();
+
+        if (chosen.Count < QuestionsPerAttempt)
         {
-            var curated = await _db.QuizQuestions
-                .AsNoTracking()
-                .Where(q => q.QuizId == quizId)
-                .OrderBy(q => q.OrderIndex)
-                .Select(q => q.QuestionId)
-                .ToListAsync(ct);
-
-            var curatedSource = curated.Count > 0 ? curated : pool.Select(p => p.Id).ToList();
-            var chosen = TakePreferringUnseen(curatedSource, seen, QuestionsPerAttempt).ToList();
-
-            if (chosen.Count < QuestionsPerAttempt)
-            {
-                chosen.AddRange(
-                    TakePreferringUnseen(pool.Select(p => p.Id).ToList(), seen, QuestionsPerAttempt)
-                        .Where(questionId => !chosen.Contains(questionId)));
-            }
-
-            return (chosen.Take(QuestionsPerAttempt).ToList(), false);
+            chosen.AddRange(
+                TakePreferringUnseen(pool.ToList(), seen, QuestionsPerAttempt)
+                    .Where(questionId => !chosen.Contains(questionId)));
         }
 
-        var selected = new List<Guid>();
-        foreach (var (tier, count) in mix)
-        {
-            if (!byTier.TryGetValue(tier, out var ids) || ids.Count == 0)
-            {
-                continue;
-            }
-
-            var unseen = ids.Where(questionId => !seen.Contains(questionId)).ToList();
-            var source = unseen.Count >= count ? unseen : ids;
-            selected.AddRange(source.OrderBy(_ => Random.Shared.Next()).Take(count));
-        }
-
-        // A tier may have been short; top up from any remaining question.
-        if (selected.Count < QuestionsPerAttempt)
-        {
-            var remaining = pool
-                .Select(p => p.Id)
-                .Where(questionId => !selected.Contains(questionId))
-                .ToList();
-
-            selected.AddRange(TakePreferringUnseen(remaining, seen, QuestionsPerAttempt - selected.Count));
-        }
-
-        return (selected.Distinct().Take(QuestionsPerAttempt).ToList(), true);
+        return chosen.Take(QuestionsPerAttempt).ToList();
     }
 
     /// <summary>
@@ -716,22 +614,5 @@ public class QuizzesController : ControllerBase
             "easy" => "Easy",
             "hard" => "Hard",
             _ => "Medium"
-        };
-
-    private static int DifficultyRank(string normalizedDifficulty) =>
-        normalizedDifficulty switch
-        {
-            "Easy" => 0,
-            "Medium" => 1,
-            "Hard" => 2,
-            _ => 1
-        };
-
-    private static (string Tier, int Count)[] MixFor(string masteryTier) =>
-        masteryTier switch
-        {
-            MasteryAdvanced => [("Easy", 1), ("Medium", 2), ("Hard", 2)],
-            MasteryProficient => [("Easy", 2), ("Medium", 2), ("Hard", 1)],
-            _ => [("Easy", 3), ("Medium", 2)]
         };
 }

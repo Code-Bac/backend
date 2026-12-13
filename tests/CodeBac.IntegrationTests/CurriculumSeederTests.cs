@@ -68,7 +68,7 @@ public class CurriculumSeederTests : IClassFixture<TestWebApplicationFactory>
 
         var questionIds = questions.Select(q => q.Id).ToList();
 
-        // Every lesson is fully adaptive: 5 questions per tier meets MinimumBankPerTier.
+        // Every lesson has 5 questions per difficulty tier (Easy, Medium, Hard).
         foreach (var lessonId in lessons)
         {
             var byTier = questions.Where(q => q.LessonId == lessonId)

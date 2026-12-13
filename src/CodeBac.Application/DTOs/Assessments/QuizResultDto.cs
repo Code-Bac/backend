@@ -9,6 +9,5 @@ public record QuizResultDto(
     DateTime StartedAt,
     int DurationMinutes,
     int MaxScore,
-    string MasteryTier,
     int AttemptsRemaining,
     int QuestionsAllocated);

@@ -1169,11 +1169,6 @@ namespace CodeBac.Infrastructure.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("MasteryTier")
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("mastery_tier");
-
                     b.Property<int>("MaxScore")
                         .HasColumnType("integer")
                         .HasColumnName("max_score");

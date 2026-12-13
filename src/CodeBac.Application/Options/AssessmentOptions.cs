@@ -16,9 +16,6 @@ public class AssessmentOptions
 
 public class QuizOptions : IValidatableObject
 {
-    /// <summary>Enables the adaptive question-selection engine. Default: true.</summary>
-    public bool IsAdaptive { get; set; } = true;
-
     [Range(1, 240)]
     public int DurationMinutes { get; set; } = 15;
 
@@ -28,27 +25,17 @@ public class QuizOptions : IValidatableObject
     [Range(1, 20)]
     public int MaxAttempts { get; set; } = 3;
 
-    /// <summary>Minimum questions per difficulty tier required before adaptive mode activates.</summary>
+    /// <summary>Points awarded for every correctly answered question.</summary>
     [Range(1, 100)]
-    public int MinimumBankPerTier { get; set; } = 5;
-
-    public Dictionary<string, int> PointsPerDifficulty { get; set; } = new()
-    {
-        ["Easy"] = 3,
-        ["Medium"] = 5,
-        ["Hard"] = 8
-    };
+    public int PointsPerQuestion { get; set; } = 5;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        foreach (var tier in new[] { "Easy", "Medium", "Hard" })
+        if (PointsPerQuestion <= 0)
         {
-            if (!PointsPerDifficulty.TryGetValue(tier, out var points) || points <= 0)
-            {
-                yield return new ValidationResult(
-                    $"Assessments:Quiz:PointsPerDifficulty must define a positive value for '{tier}'.",
-                    [nameof(PointsPerDifficulty)]);
-            }
+            yield return new ValidationResult(
+                "Assessments:Quiz:PointsPerQuestion must be a positive value.",
+                [nameof(PointsPerQuestion)]);
         }
 
         if (GracePeriodMinutes > DurationMinutes)
@@ -59,15 +46,7 @@ public class QuizOptions : IValidatableObject
         }
     }
 
-    public int GetPoints(string? difficulty)
-    {
-        if (string.IsNullOrWhiteSpace(difficulty))
-            return PointsPerDifficulty["Medium"];
-
-        return PointsPerDifficulty.TryGetValue(difficulty, out var points)
-            ? points
-            : PointsPerDifficulty["Medium"];
-    }
+    public int GetPoints(string? difficulty) => PointsPerQuestion;
 }
 
 public class WeakTopicOptions : IValidatableObject

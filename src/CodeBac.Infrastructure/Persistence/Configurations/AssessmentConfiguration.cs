@@ -90,7 +90,6 @@ public class QuizAttemptConfiguration : IEntityTypeConfiguration<QuizAttempt>
         e.Property(x => x.MaxScore).HasColumnName("max_score");
         e.Property(x => x.StartedAt).HasColumnName("started_at");
         e.Property(x => x.SubmittedAt).HasColumnName("submitted_at");
-        e.Property(x => x.MasteryTier).HasColumnName("mastery_tier").HasMaxLength(50);
         e.HasIndex(x => new { x.StudentId, x.QuizId, x.SubmittedAt });
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);

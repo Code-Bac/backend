@@ -14,12 +14,6 @@ public class QuizAttempt : BaseEntity
     public DateTime StartedAt { get; set; } = DateTime.UtcNow;
     public DateTime? SubmittedAt { get; set; }
 
-    /// <summary>
-    /// Mastery tier captured on Attempt 1 and copied forward to later attempts
-    /// (anti-gaming lock per ADR Q3.6).
-    /// </summary>
-    public string? MasteryTier { get; set; }
-
     // Navigation
     public User Student { get; set; } = null!;
     public Quiz Quiz { get; set; } = null!;
