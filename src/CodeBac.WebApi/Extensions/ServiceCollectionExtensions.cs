@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
+using CodeBac.Application.Common;
 using CodeBac.Application.Options;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -57,6 +59,26 @@ public static class ServiceCollectionExtensions
                     ValidAudience = jwt.Audience,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key))
                 };
+                options.Events = new JwtBearerEvents
+                {
+                    OnChallenge = async context =>
+                    {
+                        context.HandleResponse();
+                        await ProblemDetailsWriter.WriteAsync(
+                            context.HttpContext,
+                            StatusCodes.Status401Unauthorized,
+                            ErrorCodes.Unauthorized,
+                            "Authentication is required.");
+                    },
+                    OnForbidden = async context =>
+                    {
+                        await ProblemDetailsWriter.WriteAsync(
+                            context.HttpContext,
+                            StatusCodes.Status403Forbidden,
+                            ErrorCodes.Forbidden,
+                            "You do not have permission to perform this action.");
+                    }
+                };
             });
 
         return services;
@@ -105,20 +127,17 @@ public static class ServiceCollectionExtensions
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = static (context, ct) =>
             {
-                context.HttpContext.Response.ContentType = "application/problem+json";
                 var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
                     ? (int)retryAfter.TotalSeconds
                     : 60;
 
-                return new ValueTask(context.HttpContext.Response.WriteAsJsonAsync(new Dictionary<string, object?>
-                {
-                    ["type"] = "https://tools.ietf.org/html/rfc6585",
-                    ["title"] = "RATE_LIMIT_EXCEEDED",
-                    ["status"] = StatusCodes.Status429TooManyRequests,
-                    ["detail"] = "Too many requests. Please slow down and try again shortly.",
-                    ["instance"] = context.HttpContext.Request.Path.ToString(),
-                    ["retryAfterSeconds"] = retryAfterSeconds
-                }, ct));
+                return new ValueTask(ProblemDetailsWriter.WriteAsync(
+                    context.HttpContext,
+                    StatusCodes.Status429TooManyRequests,
+                    ErrorCodes.RateLimitExceeded,
+                    "Too many requests. Please slow down and try again shortly.",
+                    extensions: new Dictionary<string, object?> { ["retryAfterSeconds"] = retryAfterSeconds },
+                    ct: ct));
             };
 
             // Code execution (spec BE-08): 10 runs/min per student.

@@ -319,7 +319,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A3 · RFC 7807 error contract
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Replace every ad-hoc error body with the §15.4 Problem Details envelope: `type`, `title`, `status`, `code`, `detail`, `errors`, `correlationId`, content type `application/problem+json`.
 
@@ -1918,7 +1918,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A2a** — Spec columns and indexes
 - [x] **A2b** — Soft delete
 - [x] **A2c** — Resource and revision column alignment
-- [ ] **A3** — RFC 7807 error contract
+- [x] **A3** — RFC 7807 error contract
 - [ ] **A4** — Auth contract and missing flows
 - [ ] **A5** — Profile access for all roles and leaderboard preference
 - [ ] **A6** — API conventions pass

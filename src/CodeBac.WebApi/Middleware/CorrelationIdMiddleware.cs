@@ -9,11 +9,13 @@ public class CorrelationIdMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
-        if (!context.Request.Headers.TryGetValue(HeaderName, out var correlationId))
-            correlationId = Guid.NewGuid().ToString();
+        var raw = context.Request.Headers.TryGetValue(HeaderName, out var headerValue)
+            ? headerValue.FirstOrDefault()
+            : null;
+        var correlationId = ProblemDetailsWriter.SanitizeCorrelationId(raw);
 
-        context.Items[HeaderName] = correlationId.ToString();
-        context.Response.Headers[HeaderName] = correlationId.ToString();
+        context.Items[HeaderName] = correlationId;
+        context.Response.Headers[HeaderName] = correlationId;
 
         await _next(context);
     }

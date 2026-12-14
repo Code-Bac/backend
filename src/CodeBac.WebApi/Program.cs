@@ -6,6 +6,7 @@ using CodeBac.Infrastructure.Persistence;
 using CodeBac.Infrastructure.Persistence.Seeders;
 using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
+using CodeBac.WebApi.Middleware;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -106,6 +107,10 @@ builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = ProblemDetailsWriter.CreateValidationErrorResult;
     });
 
 // ── Swagger ────────────────────────────────────────────────────────

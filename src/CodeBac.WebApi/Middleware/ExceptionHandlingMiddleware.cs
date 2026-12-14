@@ -1,6 +1,6 @@
 using System.Net;
-using System.Text.Json;
 using CodeBac.Application.Common;
+using FluentValidation;
 
 namespace CodeBac.WebApi.Middleware;
 
@@ -20,6 +20,15 @@ public class ExceptionHandlingMiddleware
         try
         {
             await _next(context);
+
+            // Normalize framework/routing status codes (e.g. unmatched 404 or 405) with empty bodies.
+            if (!context.Response.HasStarted &&
+                context.Response.StatusCode >= 400 &&
+                string.IsNullOrEmpty(context.Response.ContentType))
+            {
+                var (code, detail) = MapFrameworkStatus(context.Response.StatusCode);
+                await ProblemDetailsWriter.WriteAsync(context, context.Response.StatusCode, code, detail);
+            }
         }
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
@@ -32,42 +41,46 @@ public class ExceptionHandlingMiddleware
         catch (AppException ex)
         {
             _logger.LogWarning("Handled application exception: {ErrorCode} - {Message}", ex.ErrorCode, ex.Message);
-            await WriteProblemDetailsAsync(context, ex.StatusCode, ex.ErrorCode, ex.Message, ex.Details);
+            await ProblemDetailsWriter.WriteAsync(context, ex.StatusCode, ex.ErrorCode, ex.Message, ex.Errors, ex.Details);
+        }
+        catch (ValidationException ex)
+        {
+            var errors = ex.Errors
+                .GroupBy(e => ProblemDetailsWriter.NormalizeFieldKey(e.PropertyName))
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Select(e => e.ErrorMessage).Distinct().ToArray(),
+                    StringComparer.Ordinal);
+
+            _logger.LogWarning("Handled validation exception for {Path}", context.Request.Path);
+            await ProblemDetailsWriter.WriteAsync(
+                context,
+                StatusCodes.Status400BadRequest,
+                ErrorCodes.ValidationError,
+                "One or more validation errors occurred.",
+                errors);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled exception for {Path}", context.Request.Path);
-            await WriteProblemDetailsAsync(context, (int)HttpStatusCode.InternalServerError, "INTERNAL_SERVER_ERROR", "An unexpected error occurred.");
+            await ProblemDetailsWriter.WriteAsync(
+                context,
+                (int)HttpStatusCode.InternalServerError,
+                ErrorCodes.InternalServerError,
+                "An unexpected error occurred.");
         }
     }
 
-    private static async Task WriteProblemDetailsAsync(
-        HttpContext context,
-        int statusCode,
-        string title,
-        string detail,
-        IReadOnlyDictionary<string, object?>? extensions = null)
+    private static (string Code, string Detail) MapFrameworkStatus(int statusCode) => statusCode switch
     {
-        context.Response.ContentType = "application/problem+json";
-        context.Response.StatusCode = statusCode;
-
-        var problem = new Dictionary<string, object?>
-        {
-            ["type"] = "https://tools.ietf.org/html/rfc7807",
-            ["title"] = title,
-            ["status"] = statusCode,
-            ["detail"] = detail,
-            ["instance"] = context.Request.Path.ToString()
-        };
-
-        if (extensions is not null)
-        {
-            foreach (var (key, value) in extensions)
-            {
-                problem[key] = value;
-            }
-        }
-
-        await context.Response.WriteAsync(JsonSerializer.Serialize(problem));
-    }
+        StatusCodes.Status400BadRequest => (ErrorCodes.ValidationError, "The request was invalid."),
+        StatusCodes.Status401Unauthorized => (ErrorCodes.Unauthorized, "Authentication is required."),
+        StatusCodes.Status403Forbidden => (ErrorCodes.Forbidden, "You do not have permission to perform this action."),
+        StatusCodes.Status404NotFound => (ErrorCodes.ResourceNotFound, "The requested resource was not found."),
+        StatusCodes.Status405MethodNotAllowed => (ErrorCodes.MethodNotAllowed, "The HTTP method is not allowed for this endpoint."),
+        StatusCodes.Status409Conflict => (ErrorCodes.Conflict, "The request conflicts with the current state."),
+        StatusCodes.Status422UnprocessableEntity => (ErrorCodes.UnprocessableEntity, "The request could not be processed."),
+        StatusCodes.Status429TooManyRequests => (ErrorCodes.RateLimitExceeded, "Too many requests. Please try again later."),
+        _ => (ErrorCodes.AppError, "Request failed.")
+    };
 }

@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using System.Text;
+using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Auth;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
@@ -59,7 +59,7 @@ public class AuthController : ControllerBase
 
             var result = await _userManager.CreateAsync(appUser, dto.Password);
             if (!result.Succeeded)
-                return BadRequest(result.Errors);
+                ThrowIdentityError(result);
 
             await _userManager.AddToRoleAsync(appUser, "Student");
 
@@ -120,7 +120,10 @@ public class AuthController : ControllerBase
                 WHERE code = {dto.LinkingCode} AND is_used = false;", ct);
 
             if (claimed == 0)
-                return BadRequest(new { message = "Invalid or already-used linking code." });
+                throw new AppException(
+                    "Invalid or already-used linking code.",
+                    ErrorCodes.InvalidLinkingCode,
+                    StatusCodes.Status400BadRequest);
 
             var linkingRecord = await _db.ParentLinkingCodes
                 .SingleAsync(x => x.Code == dto.LinkingCode, ct);
@@ -135,7 +138,7 @@ public class AuthController : ControllerBase
 
             var result = await _userManager.CreateAsync(appUser, dto.Password);
             if (!result.Succeeded)
-                return BadRequest(result.Errors);
+                ThrowIdentityError(result);
 
             await _userManager.AddToRoleAsync(appUser, "Parent");
 
@@ -203,22 +206,22 @@ public class AuthController : ControllerBase
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null)
-            return Unauthorized(new { message = "Invalid credentials." });
+            throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
 
         var domainUser = await _db.Users.FindAsync(new object[] { appUser.Id }, ct);
         if (domainUser is { IsActive: false })
-            return Unauthorized(new { message = "Account is suspended." });
+            throw new AppException("Account is suspended.", ErrorCodes.AccountSuspended, StatusCodes.Status401Unauthorized);
 
         var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
         if (!result.Succeeded)
-            return Unauthorized(new { message = "Invalid credentials." });
+            throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
 
         // CheckPasswordSignInAsync skips Identity's PreSignInCheck, so RequireConfirmedEmail
         // is not enforced by it — enforce it explicitly (after the password check, so account
         // state is never revealed without valid credentials). Identity's EmailConfirmed flag
         // is the authoritative source: every confirmation path goes through UserManager.
         if (!appUser.EmailConfirmed)
-            return Unauthorized(new { message = "Invalid credentials." });
+            throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
 
         // Update streak (students only) under an advisory lock: two concurrent logins must
         // not double-increment the streak. The refresh-token row is written in the same
@@ -290,7 +293,7 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Refresh(CancellationToken ct)
     {
         if (!Request.Cookies.TryGetValue("refresh_token", out var rawToken))
-            return Unauthorized();
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
         var hash = _tokenService.HashToken(rawToken);
         var stored = await _db.RefreshTokens
@@ -298,17 +301,18 @@ public class AuthController : ControllerBase
             .FirstOrDefaultAsync(r => r.TokenHash == hash && !r.IsRevoked && r.ExpiresAt > DateTime.UtcNow, ct);
 
         if (stored == null)
-            return Unauthorized();
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
         stored.IsRevoked = true;
 
         var appUser = await _userManager.FindByIdAsync(stored.UserId.ToString());
-        if (appUser == null) return Unauthorized();
+        if (appUser == null)
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
         // Suspended accounts must not be able to keep rotating refresh tokens.
         var refreshDomainUser = await _db.Users.FindAsync(new object[] { stored.UserId }, ct);
         if (refreshDomainUser is { IsActive: false })
-            return Unauthorized(new { message = "Account is suspended." });
+            throw new AppException("Account is suspended.", ErrorCodes.AccountSuspended, StatusCodes.Status401Unauthorized);
 
         var roles = await _userManager.GetRolesAsync(appUser);
         var newAccess = _tokenService.GenerateAccessToken(appUser, roles);
@@ -353,10 +357,11 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> ConfirmEmail([FromQuery] Guid userId, [FromQuery] string token, CancellationToken ct)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
-        if (appUser == null) return BadRequest(new { error = "User not found." });
+        if (appUser == null)
+            throw new AppException("User not found.", ErrorCodes.ResourceNotFound, StatusCodes.Status400BadRequest);
 
         var result = await _userManager.ConfirmEmailAsync(appUser, token);
-        if (!result.Succeeded) return BadRequest(result.Errors);
+        if (!result.Succeeded) ThrowIdentityError(result);
 
         var domainUser = await _db.Users.FindAsync(new object[] { userId }, ct);
         if (domainUser != null)
@@ -391,7 +396,7 @@ public class AuthController : ControllerBase
         if (appUser == null) return NoContent();
 
         var result = await _userManager.ResetPasswordAsync(appUser, dto.Token, dto.NewPassword);
-        if (!result.Succeeded) return BadRequest(result.Errors);
+        if (!result.Succeeded) ThrowIdentityError(result);
 
         // Revoke all refresh tokens
         var tokens = await _db.RefreshTokens.Where(r => r.UserId == appUser.Id && !r.IsRevoked).ToListAsync(ct);
@@ -399,6 +404,45 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         return NoContent();
+    }
+
+    private static void ThrowIdentityError(IdentityResult result)
+    {
+        var errorsList = result.Errors.ToList();
+        if (errorsList.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
+        {
+            throw new ConflictException(
+                "An account with this email is already registered.",
+                ErrorCodes.EmailAlreadyRegistered);
+        }
+
+        var grouped = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var err in errorsList)
+        {
+            var field = MapIdentityField(err.Code);
+            if (!grouped.TryGetValue(field, out var messages))
+            {
+                messages = [];
+                grouped[field] = messages;
+            }
+
+            if (!messages.Contains(err.Description))
+            {
+                messages.Add(err.Description);
+            }
+        }
+
+        throw new ValidationAppException(
+            "One or more validation errors occurred.",
+            grouped.ToDictionary(kvp => kvp.Key, kvp => kvp.Value.ToArray(), StringComparer.Ordinal));
+    }
+
+    private static string MapIdentityField(string code)
+    {
+        if (code.Contains("Password", StringComparison.OrdinalIgnoreCase)) return "password";
+        if (code.Contains("Email", StringComparison.OrdinalIgnoreCase)) return "email";
+        if (code.Contains("Token", StringComparison.OrdinalIgnoreCase)) return "token";
+        return "general";
     }
 
     private DateOnly GetCairoToday()
