@@ -155,7 +155,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Student For Parent",
             email = studentEmail,
             password = "SecurePassword123!",
-            gender = "Male"
+            confirmPassword = "SecurePassword123!"
         });
         studentRegisterResponse.StatusCode.Should().Be(HttpStatusCode.Created);
 
@@ -173,6 +173,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Parent User Test",
             email = parentEmail,
             password = "SecurePassword123!",
+            confirmPassword = "SecurePassword123!",
             linkingCode = linkingCode.Code
         });
 
@@ -198,6 +199,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Should Not Exist",
             email = invalidParentEmail,
             password = "SecurePassword123!",
+            confirmPassword = "SecurePassword123!",
             linkingCode = "INVALID-CODE-9999"
         });
 
@@ -222,7 +224,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Unconfirmed User",
             email = unconfirmedEmail,
             password = "SecurePassword123!",
-            gender = "Male"
+            confirmPassword = "SecurePassword123!"
         });
 
         _factory.EmailSender.SentConfirmationEmails.Clear();
@@ -255,21 +257,34 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
     }
 
     // =========================================================================
-    // R4 — Gender Validation HTTP Tests
+    // R4 — Gender Validation HTTP Tests (NFR-SECU-003: profile update only)
     // =========================================================================
     [Fact]
-    public async Task R4_1_RegisterStudent_WithInvalidGender_Returns400_Not500()
+    public async Task R4_1_UpdateProfile_WithInvalidGender_Returns400_Not500()
     {
         var email = $"invalid_gender_{Guid.NewGuid():N}@codebac.test";
-        var payload = new
+        var reg = await _client.PostAsJsonAsync("/api/v1/auth/register/student", new
         {
             fullName = "Invalid Gender User",
-            email = email,
+            email,
             password = "SecurePassword123!",
-            gender = "xyz"
-        };
+            confirmPassword = "SecurePassword123!"
+        });
+        reg.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        var response = await _client.PostAsJsonAsync("/api/v1/auth/register/student", payload);
+        using var scope = _factory.Services.CreateScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var appUser = await userManager.FindByEmailAsync(email);
+        var confirmToken = await userManager.GenerateEmailConfirmationTokenAsync(appUser!);
+        await userManager.ConfirmEmailAsync(appUser!, confirmToken);
+        var tokenService = scope.ServiceProvider.GetRequiredService<TokenService>();
+        var accessToken = tokenService.GenerateAccessToken(appUser!, ["Student"]);
+
+        using var req = new HttpRequestMessage(HttpMethod.Put, "/api/v1/users/profile");
+        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        req.Content = JsonContent.Create(new { fullName = "Invalid Gender User", gender = "xyz" });
+
+        var response = await _client.SendAsync(req);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var content = await response.Content.ReadAsStringAsync();
@@ -277,7 +292,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
     }
 
     [Fact]
-    public async Task R4_2_RegisterStudent_WithFemaleGender_Returns201_AndCreatesUserWithGenderFemale()
+    public async Task R4_2_RegisterStudent_IgnoresGender_AndProfileUpdateSetsGenderFemale()
     {
         var email = $"female_{Guid.NewGuid():N}@codebac.test";
         var payload = new
@@ -285,18 +300,34 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Female Student",
             email = email,
             password = "SecurePassword123!",
+            confirmPassword = "SecurePassword123!",
             gender = "Female"
         };
 
         var response = await _client.PostAsJsonAsync("/api/v1/auth/register/student", payload);
-
         response.StatusCode.Should().Be(HttpStatusCode.Created);
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
-        user.Should().NotBeNull();
-        user!.Gender.Should().Be(GenderType.Female);
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var tokenService = scope.ServiceProvider.GetRequiredService<TokenService>();
+
+        var userAfterRegister = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email == email);
+        userAfterRegister.Should().NotBeNull();
+        userAfterRegister!.Gender.Should().BeNull("NFR-SECU-003: registration never stores gender");
+
+        var appUser = await userManager.FindByEmailAsync(email);
+        var confirmToken = await userManager.GenerateEmailConfirmationTokenAsync(appUser!);
+        await userManager.ConfirmEmailAsync(appUser!, confirmToken);
+        var accessToken = tokenService.GenerateAccessToken(appUser!, ["Student"]);
+
+        using var updateReq = new HttpRequestMessage(HttpMethod.Put, "/api/v1/users/profile");
+        updateReq.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        updateReq.Content = JsonContent.Create(new { gender = "Female" });
+        (await _client.SendAsync(updateReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var userAfterUpdate = await db.Users.AsNoTracking().SingleAsync(u => u.Email == email);
+        userAfterUpdate.Gender.Should().Be(GenderType.Female);
     }
 
     // =========================================================================
@@ -312,7 +343,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Student For Parent Streak Test",
             email = studentEmail,
             password = "SecurePassword123!",
-            gender = "Male"
+            confirmPassword = "SecurePassword123!"
         });
 
         using var scope = _factory.Services.CreateScope();
@@ -327,6 +358,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Parent No Streak User",
             email = parentEmail,
             password = "SecurePassword123!",
+            confirmPassword = "SecurePassword123!",
             linkingCode = linkingCode.Code
         });
 
@@ -358,7 +390,7 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
             fullName = "Deterministic Streak Student",
             email = studentEmail,
             password = "SecurePassword123!",
-            gender = "Male"
+            confirmPassword = "SecurePassword123!"
         });
 
         using var scope = _factory.Services.CreateScope();

@@ -65,7 +65,7 @@ public class ValidationProblemTests : IClassFixture<TestWebApplicationFactory>
             fullName = "Valid Student",
             email = $"weakpw_{Guid.NewGuid():N}@codebac.test",
             password = "alllowercasepassword",
-            gender = "Male"
+            confirmPassword = "alllowercasepassword"
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);

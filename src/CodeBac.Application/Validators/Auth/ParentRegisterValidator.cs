@@ -26,6 +26,10 @@ public class ParentRegisterValidator : AbstractValidator<ParentRegisterDto>
         RuleFor(x => x.LinkingCode)
             .NotEmpty().WithMessage("Parent linking code is required.")
             .Length(8).WithMessage("Linking code must be exactly 8 characters.");
+
+        RuleFor(x => x.ConfirmPassword)
+            .NotEmpty().WithMessage("Confirm password is required.")
+            .Equal(x => x.Password).WithMessage("Passwords do not match.");
     }
 }
 

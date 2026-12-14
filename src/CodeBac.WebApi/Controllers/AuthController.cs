@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Auth;
@@ -5,6 +6,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -23,6 +25,7 @@ public class AuthController : ControllerBase
     private readonly IEmailSender _emailSender;
     private readonly ILogger<AuthController> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ICurrentUserService? _currentUser;
 
     public AuthController(
         UserManager<AppUser> userManager,
@@ -31,7 +34,8 @@ public class AuthController : ControllerBase
         CodeBacDbContext db,
         IEmailSender emailSender,
         ILogger<AuthController> logger,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ICurrentUserService? currentUser = null)
     {
         _userManager = userManager;
         _signInManager = signInManager;
@@ -40,12 +44,15 @@ public class AuthController : ControllerBase
         _emailSender = emailSender;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _currentUser = currentUser;
     }
 
     // POST /api/v1/auth/register/student
     [HttpPost("register/student")]
     public async Task<IActionResult> RegisterStudent([FromBody] StudentRegisterDto dto, CancellationToken ct)
     {
+        ValidatePasswordConfirmation(dto.Password, dto.ConfirmPassword);
+
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
@@ -63,13 +70,13 @@ public class AuthController : ControllerBase
 
             await _userManager.AddToRoleAsync(appUser, "Student");
 
+            // NFR-SECU-003: never collect Gender at registration; only via profile update.
             var domainUser = new User
             {
                 Id = appUser.Id,
                 FullName = dto.FullName,
                 Email = dto.Email,
                 Role = Domain.Enums.UserRole.Student,
-                Gender = dto.Gender,
                 EmailVerified = false,
                 IsActive = true
             };
@@ -89,11 +96,7 @@ public class AuthController : ControllerBase
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
-            var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
-            var scheme = Request?.Scheme ?? "https";
-            var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
-                ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
-            await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
+            await SendEmailConfirmationLinkAsync(appUser, ct);
 
             return StatusCode(201);
         }
@@ -108,6 +111,8 @@ public class AuthController : ControllerBase
     [HttpPost("register/parent")]
     public async Task<IActionResult> RegisterParent([FromBody] ParentRegisterDto dto, CancellationToken ct)
     {
+        ValidatePasswordConfirmation(dto.Password, dto.ConfirmPassword);
+
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
@@ -163,11 +168,7 @@ public class AuthController : ControllerBase
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
 
-            var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
-            var scheme = Request?.Scheme ?? "https";
-            var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
-                ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
-            await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
+            await SendEmailConfirmationLinkAsync(appUser, ct);
 
             return StatusCode(201);
         }
@@ -178,21 +179,18 @@ public class AuthController : ControllerBase
         }
     }
 
-    // POST /api/v1/auth/resend-confirmation
+    // POST /api/v1/auth/resend-verification (plus legacy /resend-confirmation alias)
     [EnableRateLimiting("auth-resend")] // anti email-bombing (closes the Task 2.6 TODO)
+    [HttpPost("resend-verification")]
     [HttpPost("resend-confirmation")]
-    public async Task<IActionResult> ResendConfirmation([FromBody] ResendConfirmationDto dto, CancellationToken ct)
+    public async Task<IActionResult> ResendVerification([FromBody] ResendConfirmationDto dto, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(dto.Email))
         {
             var appUser = await _userManager.FindByEmailAsync(dto.Email);
             if (appUser != null && !await _userManager.IsEmailConfirmedAsync(appUser))
             {
-                var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
-                var scheme = Request?.Scheme ?? "https";
-                var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
-                    ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
-                await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
+                await SendEmailConfirmationLinkAsync(appUser, ct);
             }
         }
 
@@ -208,29 +206,48 @@ public class AuthController : ControllerBase
         if (appUser == null)
             throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
 
+        if (await _userManager.IsLockedOutAsync(appUser))
+            throw new AppException(
+                "Account is temporarily locked due to too many failed login attempts.",
+                ErrorCodes.AccountLocked,
+                StatusCodes.Status429TooManyRequests);
+
+        var passwordValid = await _userManager.CheckPasswordAsync(appUser, dto.Password);
+        if (!passwordValid)
+        {
+            await _userManager.AccessFailedAsync(appUser);
+            if (await _userManager.IsLockedOutAsync(appUser))
+                throw new AppException(
+                    "Account is temporarily locked due to too many failed login attempts.",
+                    ErrorCodes.AccountLocked,
+                    StatusCodes.Status429TooManyRequests);
+
+            throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
+        }
+
+        if (appUser.AccessFailedCount > 0)
+        {
+            await _userManager.ResetAccessFailedCountAsync(appUser);
+        }
+
+        // Enforce account status and email verification only after password check so account state
+        // is never enumerated without valid credentials.
         var domainUser = await _db.Users.FindAsync(new object[] { appUser.Id }, ct);
         if (domainUser is { IsActive: false })
-            throw new AppException("Account is suspended.", ErrorCodes.AccountSuspended, StatusCodes.Status401Unauthorized);
+            throw new ForbiddenException("Account is suspended.", ErrorCodes.AccountSuspended);
 
-        var result = await _signInManager.CheckPasswordSignInAsync(appUser, dto.Password, lockoutOnFailure: true);
-        if (!result.Succeeded)
-            throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
-
-        // CheckPasswordSignInAsync skips Identity's PreSignInCheck, so RequireConfirmedEmail
-        // is not enforced by it — enforce it explicitly (after the password check, so account
-        // state is never revealed without valid credentials). Identity's EmailConfirmed flag
-        // is the authoritative source: every confirmation path goes through UserManager.
         if (!appUser.EmailConfirmed)
-            throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
+            throw new ForbiddenException("Email address has not been verified.", ErrorCodes.EmailNotVerified);
 
-        // Update streak (students only) under an advisory lock: two concurrent logins must
-        // not double-increment the streak. The refresh-token row is written in the same
-        // transaction so both side effects of a login commit atomically.
         var roles = await _userManager.GetRolesAsync(appUser);
-
+        var primaryRole = (roles.FirstOrDefault() ?? string.Empty).ToLowerInvariant();
         var accessToken = _tokenService.GenerateAccessToken(appUser, roles);
         var rawRefreshToken = _tokenService.GenerateRefreshToken();
         var tokenHash = _tokenService.HashToken(rawRefreshToken);
+        var familyId = Guid.NewGuid();
+
+        var currentStreak = 0;
+        var longestStreak = 0;
 
         await using (var streakTx = await _db.Database.BeginTransactionAsync(ct))
         {
@@ -264,11 +281,15 @@ public class AuthController : ControllerBase
                     streak.LastLoginDate = today;
                     streak.UpdatedAt = DateTime.UtcNow;
                 }
+
+                currentStreak = streak.CurrentStreak;
+                longestStreak = streak.LongestStreak;
             }
 
             _db.RefreshTokens.Add(new RefreshToken
             {
                 UserId = appUser.Id,
+                FamilyId = familyId,
                 TokenHash = tokenHash,
                 ExpiresAt = DateTime.UtcNow.AddDays(7)
             });
@@ -277,64 +298,91 @@ public class AuthController : ControllerBase
             await streakTx.CommitAsync(ct);
         }
 
-        Response.Cookies.Append("refresh_token", rawRefreshToken, new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.None,
-            Expires = DateTimeOffset.UtcNow.AddDays(7)
-        });
+        AppendRefreshCookie(rawRefreshToken);
 
-        return Ok(new AuthResponseDto(appUser.Id, appUser.Email!, appUser.FullName, roles.FirstOrDefault() ?? "", accessToken));
+        return Ok(new AuthResponseDto(
+            AccessToken: accessToken,
+            ExpiresIn: _tokenService.AccessTokenExpiresInSeconds,
+            User: new AuthUserDto(appUser.Id, appUser.FullName, primaryRole),
+            Streak: new AuthStreakDto(currentStreak, longestStreak)));
     }
 
     // POST /api/v1/auth/refresh
     [HttpPost("refresh")]
     public async Task<IActionResult> Refresh(CancellationToken ct)
     {
-        if (!Request.Cookies.TryGetValue("refresh_token", out var rawToken))
+        if (!Request.Cookies.TryGetValue("refresh_token", out var rawToken) || string.IsNullOrWhiteSpace(rawToken))
             throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
         var hash = _tokenService.HashToken(rawToken);
         var stored = await _db.RefreshTokens
-            .Include(r => r.User)
-            .FirstOrDefaultAsync(r => r.TokenHash == hash && !r.IsRevoked && r.ExpiresAt > DateTime.UtcNow, ct);
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.TokenHash == hash, ct);
 
         if (stored == null)
             throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
-        stored.IsRevoked = true;
+        // Reuse detection: replaying any rotated/revoked token invalidates the entire family.
+        if (stored.IsRevoked)
+        {
+            await RevokeOnReuseAsync(stored.UserId, stored.FamilyId, ct);
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
+        }
+
+        if (stored.ExpiresAt <= DateTime.UtcNow)
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
         var appUser = await _userManager.FindByIdAsync(stored.UserId.ToString());
         if (appUser == null)
             throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
-        // Suspended accounts must not be able to keep rotating refresh tokens.
-        var refreshDomainUser = await _db.Users.FindAsync(new object[] { stored.UserId }, ct);
+        // Suspended or unverified accounts must not rotate refresh tokens.
+        var refreshDomainUser = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == stored.UserId, ct);
         if (refreshDomainUser is { IsActive: false })
-            throw new AppException("Account is suspended.", ErrorCodes.AccountSuspended, StatusCodes.Status401Unauthorized);
+            throw new ForbiddenException("Account is suspended.", ErrorCodes.AccountSuspended);
+
+        if (!appUser.EmailConfirmed)
+            throw new ForbiddenException("Email address has not been verified.", ErrorCodes.EmailNotVerified);
 
         var roles = await _userManager.GetRolesAsync(appUser);
         var newAccess = _tokenService.GenerateAccessToken(appUser, roles);
         var newRaw = _tokenService.GenerateRefreshToken();
         var newHash = _tokenService.HashToken(newRaw);
 
-        _db.RefreshTokens.Add(new RefreshToken
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            UserId = appUser.Id,
-            TokenHash = newHash,
-            ExpiresAt = DateTime.UtcNow.AddDays(7)
-        });
+            // Atomic claim guarantees concurrent replay of the same active token trips family revocation.
+            var claimed = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE ""REFRESH_TOKENS""
+                SET is_revoked = true
+                WHERE token_id = {stored.Id} AND is_revoked = false;", ct);
 
-        await _db.SaveChangesAsync(ct);
+            if (claimed == 0)
+            {
+                await RevokeOnReuseAsync(stored.UserId, stored.FamilyId, ct);
+                await tx.CommitAsync(ct);
+                throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
+            }
 
-        Response.Cookies.Append("refresh_token", newRaw, new CookieOptions
+            _db.RefreshTokens.Add(new RefreshToken
+            {
+                UserId = appUser.Id,
+                FamilyId = stored.FamilyId,
+                TokenHash = newHash,
+                ExpiresAt = DateTime.UtcNow.AddDays(7)
+            });
+
+            await _db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+
+        AppendRefreshCookie(newRaw);
+
+        return Ok(new
         {
-            HttpOnly = true, Secure = true, SameSite = SameSiteMode.None,
-            Expires = DateTimeOffset.UtcNow.AddDays(7)
+            accessToken = newAccess,
+            expiresIn = _tokenService.AccessTokenExpiresInSeconds
         });
-
-        return Ok(new { accessToken = newAccess });
     }
 
     // POST /api/v1/auth/logout
@@ -348,13 +396,21 @@ public class AuthController : ControllerBase
             if (stored != null) stored.IsRevoked = true;
             await _db.SaveChangesAsync(ct);
         }
-        Response.Cookies.Delete("refresh_token");
+        DeleteRefreshCookie();
         return NoContent();
     }
 
-    // GET /api/v1/auth/confirm-email
+    // POST /api/v1/auth/verify-email
+    [HttpPost("verify-email")]
+    public Task<IActionResult> VerifyEmail([FromBody] VerifyEmailDto dto, CancellationToken ct) =>
+        VerifyEmailCoreAsync(dto.UserId, dto.Token, ct);
+
+    // GET /api/v1/auth/confirm-email (legacy alias)
     [HttpGet("confirm-email")]
-    public async Task<IActionResult> ConfirmEmail([FromQuery] Guid userId, [FromQuery] string token, CancellationToken ct)
+    public Task<IActionResult> ConfirmEmail([FromQuery] Guid userId, [FromQuery] string token, CancellationToken ct) =>
+        VerifyEmailCoreAsync(userId, token, ct);
+
+    private async Task<IActionResult> VerifyEmailCoreAsync(Guid userId, string token, CancellationToken ct)
     {
         var appUser = await _userManager.FindByIdAsync(userId.ToString());
         if (appUser == null)
@@ -371,6 +427,45 @@ public class AuthController : ControllerBase
         }
 
         return Ok(new { message = "Email confirmed successfully." });
+    }
+
+    // POST /api/v1/auth/change-password
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct)
+    {
+        if (dto.ConfirmPassword is not null)
+        {
+            ValidatePasswordConfirmation(dto.NewPassword, dto.ConfirmPassword);
+        }
+
+        var userId = ResolveCurrentUserId();
+        if (userId == Guid.Empty)
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
+
+        var appUser = await _userManager.FindByIdAsync(userId.ToString());
+        if (appUser == null)
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
+
+        var result = await _userManager.ChangePasswordAsync(appUser, dto.CurrentPassword, dto.NewPassword);
+        if (!result.Succeeded) ThrowIdentityError(result);
+
+        Guid? currentFamilyId = null;
+        if (Request.Cookies.TryGetValue("refresh_token", out var rawToken) && !string.IsNullOrWhiteSpace(rawToken))
+        {
+            var currentHash = _tokenService.HashToken(rawToken);
+            currentFamilyId = await _db.RefreshTokens
+                .Where(r => r.UserId == appUser.Id && r.TokenHash == currentHash && !r.IsRevoked && r.ExpiresAt > DateTime.UtcNow)
+                .Select(r => (Guid?)r.FamilyId)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        // Revoke all other sessions while preserving the active session's refresh token family.
+        await _db.RefreshTokens
+            .Where(r => r.UserId == appUser.Id && !r.IsRevoked && (currentFamilyId == null || r.FamilyId != currentFamilyId.Value))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true), ct);
+
+        return NoContent();
     }
 
     // POST /api/v1/auth/forgot-password
@@ -406,6 +501,66 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    private Guid ResolveCurrentUserId()
+    {
+        if (_currentUser is { UserId: var currentId } && currentId != Guid.Empty)
+        {
+            return currentId;
+        }
+
+        var idClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return Guid.TryParse(idClaim, out var guid) ? guid : Guid.Empty;
+    }
+
+    private async Task SendEmailConfirmationLinkAsync(AppUser appUser, CancellationToken ct)
+    {
+        var token = await _userManager.GenerateEmailConfirmationTokenAsync(appUser);
+        var scheme = Request?.Scheme ?? "https";
+        var confirmationLink = Url?.Action(nameof(ConfirmEmail), "Auth", new { userId = appUser.Id, token }, scheme)
+            ?? $"/api/v1/auth/confirm-email?userId={appUser.Id}&token={Uri.EscapeDataString(token)}";
+        await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
+    }
+
+    private static CookieOptions BuildRefreshCookieOptions(DateTimeOffset? expires = null) => new()
+    {
+        HttpOnly = true,
+        Secure = true,
+        SameSite = SameSiteMode.None,
+        Expires = expires
+    };
+
+    private void AppendRefreshCookie(string rawToken)
+    {
+        Response.Cookies.Append("refresh_token", rawToken, BuildRefreshCookieOptions(DateTimeOffset.UtcNow.AddDays(7)));
+    }
+
+    private void DeleteRefreshCookie()
+    {
+        Response.Cookies.Delete("refresh_token", BuildRefreshCookieOptions());
+    }
+
+    private async Task RevokeOnReuseAsync(Guid userId, Guid familyId, CancellationToken ct)
+    {
+        await RevokeTokenFamilyAsync(familyId, ct);
+        DeleteRefreshCookie();
+        _logger.LogWarning("Refresh token reuse detected for user {UserId}, family {FamilyId}. Family revoked.", userId, familyId);
+    }
+
+    private Task RevokeTokenFamilyAsync(Guid familyId, CancellationToken ct) =>
+        _db.RefreshTokens
+            .Where(r => r.FamilyId == familyId && !r.IsRevoked)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true), ct);
+
+    private static void ValidatePasswordConfirmation(string password, string confirmPassword)
+    {
+        if (!string.Equals(password, confirmPassword, StringComparison.Ordinal))
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]> { ["confirmPassword"] = ["Passwords do not match."] });
+        }
+    }
+
     private static void ThrowIdentityError(IdentityResult result)
     {
         var errorsList = result.Errors.ToList();
@@ -439,6 +594,7 @@ public class AuthController : ControllerBase
 
     private static string MapIdentityField(string code)
     {
+        if (code.Contains("PasswordMismatch", StringComparison.OrdinalIgnoreCase)) return "currentPassword";
         if (code.Contains("Password", StringComparison.OrdinalIgnoreCase)) return "password";
         if (code.Contains("Email", StringComparison.OrdinalIgnoreCase)) return "email";
         if (code.Contains("Token", StringComparison.OrdinalIgnoreCase)) return "token";

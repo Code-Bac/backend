@@ -16,6 +16,8 @@ public class TokenService
         _jwtOptions = jwtOptions.Value;
     }
 
+    public int AccessTokenExpiresInSeconds => _jwtOptions.ExpiresMinutes * 60;
+
     public string GenerateAccessToken(AppUser user, IList<string> roles)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.Key));

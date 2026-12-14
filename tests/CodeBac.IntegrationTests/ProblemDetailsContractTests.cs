@@ -75,6 +75,7 @@ public class ProblemDetailsContractTests : IClassFixture<TestWebApplicationFacto
             fullName = "Parent Test",
             email = $"adhoc_{Guid.NewGuid():N}@codebac.test",
             password = "SecurePassword123!",
+            confirmPassword = "SecurePassword123!",
             linkingCode = "NO-SUCH-CODE"
         });
         regResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);

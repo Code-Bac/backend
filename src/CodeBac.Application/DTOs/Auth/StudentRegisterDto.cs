@@ -1,9 +1,18 @@
-using CodeBac.Domain.Enums;
+using System.ComponentModel.DataAnnotations;
 
 namespace CodeBac.Application.DTOs.Auth;
 
-public record StudentRegisterDto(
-    string FullName,
-    string Email,
-    string Password,
-    GenderType? Gender);
+public record StudentRegisterDto
+{
+    [Required]
+    public string FullName { get; init; } = string.Empty;
+
+    [Required, EmailAddress]
+    public string Email { get; init; } = string.Empty;
+
+    [Required]
+    public string Password { get; init; } = string.Empty;
+
+    [Required]
+    public string ConfirmPassword { get; init; } = string.Empty;
+}

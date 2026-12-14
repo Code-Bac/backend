@@ -42,7 +42,7 @@ public class PhaseCResilienceTests : IClassFixture<CustomWebApplicationFactory>,
             fullName = "Phase C Student",
             email,
             password = "SecurePassword123!",
-            gender = "Male"
+            confirmPassword = "SecurePassword123!"
         });
 
         using var scope = _authFactory.Services.CreateScope();
@@ -56,7 +56,7 @@ public class PhaseCResilienceTests : IClassFixture<CustomWebApplicationFactory>,
     // ── Login email-confirmation enforcement ───────────────────────────
 
     [Fact]
-    public async Task Login_WhenEmailNotConfirmed_Returns401()
+    public async Task Login_WhenEmailNotConfirmed_Returns403_EMAIL_NOT_VERIFIED()
     {
         var email = $"unconfirmed_{Guid.NewGuid():N}@codebac.test";
         await _client.PostAsJsonAsync("/api/v1/auth/register/student", new
@@ -64,13 +64,13 @@ public class PhaseCResilienceTests : IClassFixture<CustomWebApplicationFactory>,
             fullName = "Unconfirmed Student",
             email,
             password = "SecurePassword123!",
-            gender = "Male"
+            confirmPassword = "SecurePassword123!"
         });
 
         var login = await _client.PostAsJsonAsync("/api/v1/auth/login", new { email, password = "SecurePassword123!" });
 
-        login.StatusCode.Should().Be(HttpStatusCode.Unauthorized,
-            "CheckPasswordSignInAsync bypasses RequireConfirmedEmail, so the controller must enforce it explicitly");
+        login.StatusCode.Should().Be(HttpStatusCode.Forbidden,
+            "A4 returns 403 EMAIL_NOT_VERIFIED when valid credentials belong to an unverified account");
     }
 
     // ── Refresh-token rotation ─────────────────────────────────────────
@@ -98,7 +98,7 @@ public class PhaseCResilienceTests : IClassFixture<CustomWebApplicationFactory>,
     }
 
     [Fact]
-    public async Task Refresh_WhenAccountSuspended_Returns401()
+    public async Task Refresh_WhenAccountSuspended_Returns403_ACCOUNT_SUSPENDED()
     {
         var email = await RegisterAndConfirmStudentAsync($"suspendee_{Guid.NewGuid():N}@codebac.test");
 
@@ -119,8 +119,8 @@ public class PhaseCResilienceTests : IClassFixture<CustomWebApplicationFactory>,
         _client.DefaultRequestHeaders.Add("Cookie", $"refresh_token={rawToken}");
         var refresh = await _client.PostAsync("/api/v1/auth/refresh", null);
 
-        refresh.StatusCode.Should().Be(HttpStatusCode.Unauthorized,
-            "suspended accounts must not be able to keep rotating refresh tokens");
+        refresh.StatusCode.Should().Be(HttpStatusCode.Forbidden,
+            "A4 returns 403 ACCOUNT_SUSPENDED when a suspended account attempts refresh");
     }
 
     // ── Code-run rate limiter ──────────────────────────────────────────
