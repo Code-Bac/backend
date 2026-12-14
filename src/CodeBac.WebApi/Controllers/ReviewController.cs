@@ -22,8 +22,6 @@ namespace CodeBac.WebApi.Controllers;
 [Authorize(Roles = "reviewer")]
 public class ReviewController : ControllerBase
 {
-    private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
-
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly ILogger<ReviewController> _logger;
@@ -96,6 +94,8 @@ public class ReviewController : ControllerBase
         var now = DateTime.UtcNow;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('rev-approve:' || {id}));", ct);
 
         var revision = await _db.ContentRevisions
             .FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -112,7 +112,21 @@ public class ReviewController : ControllerBase
                 "REVISION_NOT_PENDING");
         }
 
-        await ApplySnapshotAsync(revision.EntityType, revision.EntityId, revision.ContentSnapshot, ct);
+        ContentRevisionHelper.EnsureValidEntityId(revision.EntityId);
+        var normalizedType = ContentRevisionHelper.NormalizeEntityType(revision.EntityType);
+
+        if (revision.EntityId is null)
+        {
+            var createdEntityId = await CreateEntityFromSnapshotAsync(normalizedType, revision.ContentSnapshot, now, ct);
+            revision.EntityId = createdEntityId;
+            revision.RevisionNumber = await ContentRevisionHelper.AllocateNextRevisionNumberAsync(
+                _db, normalizedType, createdEntityId, ct);
+        }
+        else
+        {
+            await ContentRevisionHelper.AcquireContentLockAsync(_db, normalizedType, revision.EntityId.Value, ct);
+            await ApplySnapshotAsync(normalizedType, revision.EntityId.Value, revision.ContentSnapshot, ct);
+        }
 
         revision.Status = RevisionStatus.Approved;
 
@@ -156,6 +170,8 @@ public class ReviewController : ControllerBase
         var now = DateTime.UtcNow;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('rev-approve:' || {id}));", ct);
 
         var revision = await _db.ContentRevisions
             .FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -208,32 +224,155 @@ public class ReviewController : ControllerBase
     }
 
     /// <summary>
+    /// Creates a new live entity from a <c>content_id = NULL</c> revision snapshot and returns
+    /// its newly generated primary key.
+    /// </summary>
+    private async Task<Guid> CreateEntityFromSnapshotAsync(
+        string entityType,
+        string snapshot,
+        DateTime now,
+        CancellationToken ct)
+    {
+        var fields = ContentRevisionHelper.ValidateAndParseSnapshot(entityType, snapshot, isNewContent: true);
+
+        switch (entityType)
+        {
+            case "lesson":
+            {
+                var unitId = ContentRevisionHelper.RequireGuid(fields, "unitId");
+                var unitExists = await _db.Units.WhereActive().AnyAsync(u => u.Id == unitId, ct);
+                if (!unitExists)
+                {
+                    throw new NotFoundException("Unit", unitId);
+                }
+
+                var nextOrder = ContentRevisionHelper.GetOptionalInt(fields, "orderIndex")
+                    ?? ((await _db.Lessons.Where(l => l.UnitId == unitId).MaxAsync(l => (int?)l.OrderIndex, ct)) ?? 0) + 1;
+
+                var lesson = new Lesson
+                {
+                    Id = Guid.NewGuid(),
+                    UnitId = unitId,
+                    TitleAr = ContentRevisionHelper.RequireNonEmptyString(fields, "titleAr"),
+                    TitleEn = ContentRevisionHelper.RequireNonEmptyString(fields, "titleEn"),
+                    Content = ContentRevisionHelper.GetOptionalString(fields, "content"),
+                    TextbookReference = ContentRevisionHelper.GetOptionalString(fields, "textbookReference"),
+                    EstimatedDuration = ContentRevisionHelper.GetOptionalInt(fields, "estimatedDuration"),
+                    OrderIndex = nextOrder,
+                    UpdatedAt = now,
+                    CreatedAt = now
+                };
+                _db.Lessons.Add(lesson);
+                return lesson.Id;
+            }
+            case "exercise":
+            {
+                var lessonId = ContentRevisionHelper.RequireGuid(fields, "lessonId");
+                var lessonExists = await _db.Lessons.WhereActive().AnyAsync(l => l.Id == lessonId, ct);
+                if (!lessonExists)
+                {
+                    throw new NotFoundException("Lesson", lessonId);
+                }
+
+                var nextOrder = ContentRevisionHelper.GetOptionalInt(fields, "orderIndex")
+                    ?? ((await _db.Exercises.Where(e => e.LessonId == lessonId).MaxAsync(e => (int?)e.OrderIndex, ct)) ?? 0) + 1;
+
+                var exercise = new Exercise
+                {
+                    Id = Guid.NewGuid(),
+                    LessonId = lessonId,
+                    Title = ContentRevisionHelper.RequireNonEmptyString(fields, "title"),
+                    Description = ContentRevisionHelper.RequireNonEmptyString(fields, "description"),
+                    StarterCode = ContentRevisionHelper.GetOptionalString(fields, "starterCode") ?? string.Empty,
+                    SolutionCode = ContentRevisionHelper.GetOptionalString(fields, "solutionCode") ?? string.Empty,
+                    Difficulty = ContentRevisionHelper.GetOptionalString(fields, "difficulty"),
+                    OrderIndex = nextOrder,
+                    CreatedAt = now
+                };
+                _db.Exercises.Add(exercise);
+                return exercise.Id;
+            }
+            case "question":
+            {
+                var lessonId = ContentRevisionHelper.RequireGuid(fields, "lessonId");
+                var lessonExists = await _db.Lessons.WhereActive().AnyAsync(l => l.Id == lessonId, ct);
+                if (!lessonExists)
+                {
+                    throw new NotFoundException("Lesson", lessonId);
+                }
+
+                var question = new Question
+                {
+                    Id = Guid.NewGuid(),
+                    LessonId = lessonId,
+                    QuestionText = ContentRevisionHelper.RequireNonEmptyString(fields, "questionText"),
+                    QuestionType = ContentRevisionHelper.GetOptionalString(fields, "questionType") ?? "MultipleChoice",
+                    Difficulty = ContentRevisionHelper.GetOptionalString(fields, "difficulty") ?? "Medium",
+                    Explanation = ContentRevisionHelper.GetOptionalString(fields, "explanation"),
+                    TextbookReference = ContentRevisionHelper.GetOptionalString(fields, "textbookReference"),
+                    CreatedAt = now
+                };
+                _db.Questions.Add(question);
+
+                var optionsEl = fields["options"];
+                if (optionsEl[0].ValueKind == JsonValueKind.String)
+                {
+                    var correctIndex = fields["correctIndex"].GetInt32();
+                    for (var i = 0; i < optionsEl.GetArrayLength(); i++)
+                    {
+                        _db.AnswerOptions.Add(new AnswerOption
+                        {
+                            Id = Guid.NewGuid(),
+                            QuestionId = question.Id,
+                            OptionText = optionsEl[i].GetString()!.Trim(),
+                            IsCorrect = i == correctIndex,
+                            CreatedAt = now
+                        });
+                    }
+                }
+                else
+                {
+                    foreach (var item in optionsEl.EnumerateArray())
+                    {
+                        var isCorrect = item.TryGetProperty("isCorrect", out var corr) && corr.ValueKind == JsonValueKind.True;
+                        _db.AnswerOptions.Add(new AnswerOption
+                        {
+                            Id = Guid.NewGuid(),
+                            QuestionId = question.Id,
+                            OptionText = item.GetProperty("optionText").GetString()!.Trim(),
+                            IsCorrect = isCorrect,
+                            CreatedAt = now
+                        });
+                    }
+                }
+
+                return question.Id;
+            }
+            default:
+                throw new ConflictException(
+                    $"Unsupported entity type '{entityType}'. Supported: lesson, exercise, question.",
+                    ErrorCodes.UnsupportedEntityType);
+        }
+    }
+
+    /// <summary>
     /// Applies the revision snapshot to the live table. Only whitelisted mutable fields per
     /// entity type are copied; unknown snapshot fields are ignored. Snapshot fields use
     /// camelCase JSON produced by the authoring pipeline.
     /// </summary>
     private async Task ApplySnapshotAsync(string entityType, Guid entityId, string snapshot, CancellationToken ct)
     {
-        Dictionary<string, JsonElement> fields;
-        try
-        {
-            fields = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(snapshot, SnapshotOptions)
-                     ?? throw new ConflictException("Revision snapshot is empty.", "INVALID_SNAPSHOT");
-        }
-        catch (JsonException ex)
-        {
-            throw new ConflictException($"Revision snapshot is not valid JSON: {ex.Message}", "INVALID_SNAPSHOT");
-        }
+        var fields = ContentRevisionHelper.ValidateAndParseSnapshot(entityType, snapshot, isNewContent: false);
 
-        switch (entityType.Trim().ToLowerInvariant())
+        switch (entityType)
         {
             case "lesson":
             {
                 var lesson = await _db.Lessons.WhereActive().FirstOrDefaultAsync(l => l.Id == entityId, ct)
                              ?? throw new NotFoundException("Lesson", entityId);
-                if (fields.TryGetValue("titleAr", out var v)) lesson.TitleAr = v.GetString() ?? lesson.TitleAr;
-                if (fields.TryGetValue("titleEn", out var v2)) lesson.TitleEn = v2.GetString() ?? lesson.TitleEn;
-                if (fields.TryGetValue("content", out var v3)) lesson.Content = v3.GetString() ?? lesson.Content;
+                if (fields.ContainsKey("titleAr")) lesson.TitleAr = ContentRevisionHelper.GetOptionalString(fields, "titleAr") ?? lesson.TitleAr;
+                if (fields.ContainsKey("titleEn")) lesson.TitleEn = ContentRevisionHelper.GetOptionalString(fields, "titleEn") ?? lesson.TitleEn;
+                if (fields.ContainsKey("content")) lesson.Content = ContentRevisionHelper.GetOptionalString(fields, "content") ?? lesson.Content;
                 lesson.UpdatedAt = DateTime.UtcNow;
                 break;
             }
@@ -241,24 +380,24 @@ public class ReviewController : ControllerBase
             {
                 var exercise = await _db.Exercises.WhereActive().FirstOrDefaultAsync(e => e.Id == entityId, ct)
                                ?? throw new NotFoundException("Exercise", entityId);
-                if (fields.TryGetValue("title", out var v)) exercise.Title = v.GetString() ?? exercise.Title;
-                if (fields.TryGetValue("description", out var v2)) exercise.Description = v2.GetString() ?? exercise.Description;
-                if (fields.TryGetValue("starterCode", out var v3)) exercise.StarterCode = v3.GetString() ?? exercise.StarterCode;
-                if (fields.TryGetValue("solutionCode", out var v4)) exercise.SolutionCode = v4.GetString() ?? exercise.SolutionCode;
+                if (fields.ContainsKey("title")) exercise.Title = ContentRevisionHelper.GetOptionalString(fields, "title") ?? exercise.Title;
+                if (fields.ContainsKey("description")) exercise.Description = ContentRevisionHelper.GetOptionalString(fields, "description") ?? exercise.Description;
+                if (fields.ContainsKey("starterCode")) exercise.StarterCode = ContentRevisionHelper.GetOptionalString(fields, "starterCode") ?? exercise.StarterCode;
+                if (fields.ContainsKey("solutionCode")) exercise.SolutionCode = ContentRevisionHelper.GetOptionalString(fields, "solutionCode") ?? exercise.SolutionCode;
                 break;
             }
             case "question":
             {
                 var question = await _db.Questions.WhereActive().FirstOrDefaultAsync(q => q.Id == entityId, ct)
                                ?? throw new NotFoundException("Question", entityId);
-                if (fields.TryGetValue("questionText", out var v)) question.QuestionText = v.GetString() ?? question.QuestionText;
-                if (fields.TryGetValue("explanation", out var v2)) question.Explanation = v2.GetString();
+                if (fields.ContainsKey("questionText")) question.QuestionText = ContentRevisionHelper.GetOptionalString(fields, "questionText") ?? question.QuestionText;
+                if (fields.ContainsKey("explanation")) question.Explanation = ContentRevisionHelper.GetOptionalString(fields, "explanation");
                 break;
             }
             default:
                 throw new ConflictException(
                     $"Unsupported entity type '{entityType}'. Supported: lesson, exercise, question.",
-                    "UNSUPPORTED_ENTITY_TYPE");
+                    ErrorCodes.UnsupportedEntityType);
         }
     }
 }

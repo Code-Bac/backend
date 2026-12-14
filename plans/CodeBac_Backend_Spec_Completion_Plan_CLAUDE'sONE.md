@@ -428,7 +428,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A8 · Content revision identity: nullable `content_id`
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Make the revision identity nullable and remove the `Guid.Empty` sentinel.
 
@@ -1923,7 +1923,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A5** — Profile access for all roles and leaderboard preference
 - [x] **A6** — API conventions pass
 - [x] **A7** — Idempotency keys for write paths
-- [ ] **A8** — Content revision identity: nullable `content_id`
+- [x] **A8** — Content revision identity: nullable `content_id`
 - [ ] **A9** — AI service contract and mock (RAG Tutor & proxies)
 - [ ] **B1** — Exercise terminal states and `Attempted`
 - [ ] **B2** — Lesson completion per §9.1

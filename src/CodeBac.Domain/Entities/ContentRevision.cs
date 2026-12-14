@@ -6,7 +6,7 @@ namespace CodeBac.Domain.Entities;
 public class ContentRevision : BaseEntity
 {
     public string EntityType { get; set; } = string.Empty;
-    public Guid EntityId { get; set; }
+    public Guid? EntityId { get; set; }
     public int RevisionNumber { get; set; } = 1;
     public string ContentSnapshot { get; set; } = string.Empty;
     public Guid AuthorId { get; set; }

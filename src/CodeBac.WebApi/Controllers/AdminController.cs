@@ -198,10 +198,12 @@ public class AdminController : ControllerBase
                 correctIndex = question.CorrectIndex
             }, SnapshotOptions);
 
+            ContentRevisionHelper.ValidateAndParseSnapshot("question", snapshot, isNewContent: true);
+
             var revision = new ContentRevision
             {
                 EntityType = "question",
-                EntityId = Guid.Empty, // new question: no live entity until a reviewer approves creation
+                EntityId = null, // new question: no live entity until a reviewer approves creation
                 ContentSnapshot = snapshot,
                 AuthorId = adminId,
                 Status = RevisionStatus.PendingReview,

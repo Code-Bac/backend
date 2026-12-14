@@ -64,7 +64,9 @@ public class SchemaTests : IClassFixture<TestWebApplicationFactory>
         revision.FindProperty(nameof(ContentRevision.ContentSnapshot))!.GetColumnName().Should().Be("content_data");
         revision.FindProperty(nameof(ContentRevision.AuthorId))!.GetColumnName().Should().Be("created_by");
         revision.FindProperty(nameof(ContentRevision.RevisionNumber))!.GetColumnName().Should().Be("revision_number");
-        revision.FindProperty(nameof(ContentRevision.EntityId))!.GetColumnName().Should().Be("entity_id");
+        var contentIdProp = revision.FindProperty(nameof(ContentRevision.EntityId))!;
+        contentIdProp.GetColumnName().Should().Be("content_id");
+        contentIdProp.IsNullable.Should().BeTrue();
     }
 
     [Fact]

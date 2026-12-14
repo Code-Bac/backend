@@ -297,9 +297,9 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
-                    b.Property<Guid>("EntityId")
+                    b.Property<Guid?>("EntityId")
                         .HasColumnType("uuid")
-                        .HasColumnName("entity_id");
+                        .HasColumnName("content_id");
 
                     b.Property<string>("EntityType")
                         .IsRequired()

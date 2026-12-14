@@ -6,7 +6,7 @@ namespace CodeBac.Application.DTOs.Review;
 public record RevisionSummaryDto(
     Guid RevisionId,
     string EntityType,
-    Guid EntityId,
+    Guid? EntityId,
     string Status,
     Guid AuthorId,
     DateTime CreatedAt,
@@ -16,7 +16,7 @@ public record RevisionSummaryDto(
 public record RevisionDetailDto(
     Guid RevisionId,
     string EntityType,
-    Guid EntityId,
+    Guid? EntityId,
     string Status,
     Guid AuthorId,
     string ContentSnapshot,

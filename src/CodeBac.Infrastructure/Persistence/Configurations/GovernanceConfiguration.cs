@@ -12,7 +12,7 @@ public class ContentRevisionConfiguration : IEntityTypeConfiguration<ContentRevi
         e.HasKey(x => x.Id);
         e.Property(x => x.Id).HasColumnName("revision_id");
         e.Property(x => x.EntityType).HasColumnName("content_type").IsRequired();
-        e.Property(x => x.EntityId).HasColumnName("entity_id");
+        e.Property(x => x.EntityId).HasColumnName("content_id").IsRequired(false);
         e.Property(x => x.RevisionNumber).HasColumnName("revision_number").HasDefaultValue(1);
         e.Property(x => x.ContentSnapshot).HasColumnName("content_data").IsRequired();
         e.Property(x => x.AuthorId).HasColumnName("created_by");

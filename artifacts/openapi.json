@@ -3760,7 +3760,8 @@
           },
           "entityId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "status": {
             "type": "string",
@@ -3826,7 +3827,8 @@
           },
           "entityId": {
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "status": {
             "type": "string",
