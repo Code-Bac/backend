@@ -66,6 +66,7 @@ builder.Services.AddRateLimitingPolicies();
 builder.Services.AddApplication();
 builder.Services.AddAssessmentOptions(builder.Configuration);
 builder.Services.AddRunnerOptions(builder.Configuration);
+builder.Services.AddIdempotencyOptions(builder.Configuration);
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
@@ -74,6 +75,7 @@ builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IWeakTopicService, WeakTopicService>();
+builder.Services.AddSingleton<IIdempotencyService, IdempotencyService>();
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
 builder.Services.AddSingleton<IAiFeedbackQueue, AiFeedbackQueue>();
@@ -110,14 +112,12 @@ builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
 builder.Services.AddHostedService<SubmissionOrphanRecoveryWorker>();
 builder.Services.AddHostedService<AiFeedbackWorker>();
 builder.Services.AddHostedService<MockExamExpirationWorker>();
+builder.Services.AddHostedService<IdempotencyCleanupWorker>();
 
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
-        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
-        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
-        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeOffsetJsonConverter());
+        CodeBacJsonOptions.Configure(options.JsonSerializerOptions);
     })
     .ConfigureApiBehaviorOptions(options =>
     {

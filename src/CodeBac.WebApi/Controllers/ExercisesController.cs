@@ -5,6 +5,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Extensions;
 using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -22,6 +23,7 @@ public class ExercisesController : ControllerBase
     private readonly ICodeRunner _codeRunner;
     private readonly IAiFeedbackQueue _aiFeedbackQueue;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IIdempotencyService _idempotency;
     private readonly ILogger<ExercisesController> _logger;
 
     public ExercisesController(
@@ -30,6 +32,7 @@ public class ExercisesController : ControllerBase
         ICodeRunner codeRunner,
         IAiFeedbackQueue aiFeedbackQueue,
         IServiceScopeFactory scopeFactory,
+        IIdempotencyService idempotency,
         ILogger<ExercisesController> logger)
     {
         _db = db;
@@ -37,6 +40,7 @@ public class ExercisesController : ControllerBase
         _codeRunner = codeRunner;
         _aiFeedbackQueue = aiFeedbackQueue;
         _scopeFactory = scopeFactory;
+        _idempotency = idempotency;
         _logger = logger;
     }
 
@@ -187,12 +191,31 @@ public class ExercisesController : ControllerBase
     [HttpPost("{id:guid}/submit")]
     public async Task<ActionResult<SubmissionResultDto>> SubmitExercise(Guid id, [FromBody] SubmitExerciseRequest request, CancellationToken ct)
     {
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"exercise-submit:{studentId}:{id}",
+            requestPayload: request,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteExerciseSubmissionAsync(id, studentId, request, token),
+            ct);
+    }
+
+    private async Task<SubmissionResultDto> ExecuteExerciseSubmissionAsync(
+        Guid id,
+        Guid studentId,
+        SubmitExerciseRequest request,
+        CancellationToken ct)
+    {
         if (string.IsNullOrWhiteSpace(request.Code))
         {
             throw new AppException("Submitted code cannot be empty.", "INVALID_CODE", 400);
         }
-
-        var studentId = _currentUser.UserId;
 
         var exerciseExists = await _db.Exercises
             .AsNoTracking()
@@ -398,7 +421,7 @@ public class ExercisesController : ControllerBase
                 var storedConsumed = await _db.ExerciseSubmissions
                     .CountAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.AttemptNumber != null, ct);
                 var storedRemaining = Math.Max(0, 5 - storedConsumed);
-                return Ok(new SubmissionResultDto(
+                return new SubmissionResultDto(
                     SubmissionId: sub.Id,
                     AttemptNumber: sub.AttemptNumber,
                     Status: sub.Status.ToString(),
@@ -406,7 +429,7 @@ public class ExercisesController : ControllerBase
                     PointsAwarded: 0,
                     SubmissionsRemaining: storedRemaining,
                     TestCaseResults: testCaseResults
-                ));
+                );
             }
 
             // Tier C (Stale Reclaimed Execution)
@@ -433,7 +456,7 @@ public class ExercisesController : ControllerBase
                 await tx.CommitAsync(ct);
 
                 remainingAttempts = Math.Max(0, 5 - priorConsumed);
-                return Ok(new SubmissionResultDto(
+                return new SubmissionResultDto(
                     SubmissionId: sub.Id,
                     AttemptNumber: null,
                     Status: finalStatus.ToString(),
@@ -441,7 +464,7 @@ public class ExercisesController : ControllerBase
                     PointsAwarded: 0,
                     SubmissionsRemaining: remainingAttempts,
                     TestCaseResults: testCaseResults
-                ));
+                );
             }
 
             // Tier D (Quota Conflict)
@@ -568,7 +591,7 @@ public class ExercisesController : ControllerBase
         }
 
         remainingAttempts = Math.Max(0, 5 - (assignedAttempt ?? 0));
-        return Ok(new SubmissionResultDto(
+        return new SubmissionResultDto(
             SubmissionId: submissionId,
             AttemptNumber: assignedAttempt,
             Status: finalStatus.ToString(),
@@ -576,6 +599,6 @@ public class ExercisesController : ControllerBase
             PointsAwarded: pointsAwarded,
             SubmissionsRemaining: remainingAttempts,
             TestCaseResults: testCaseResults
-        ));
+        );
     }
 }

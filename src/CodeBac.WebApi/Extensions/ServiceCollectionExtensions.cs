@@ -102,6 +102,14 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddIdempotencyOptions(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddOptions<IdempotencyOptions>()
+            .Bind(config.GetSection(IdempotencyOptions.SectionName));
+
+        return services;
+    }
+
     public static IServiceCollection AddSwaggerServices(this IServiceCollection services)
     {
         services.AddEndpointsApiExplorer();

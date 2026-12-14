@@ -4,6 +4,7 @@ using CodeBac.Application.DTOs.Assessments;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -27,17 +28,20 @@ public class MockExamsController : ControllerBase
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly TimeProvider _timeProvider;
+    private readonly IIdempotencyService _idempotency;
     private readonly ILogger<MockExamsController> _logger;
 
     public MockExamsController(
         CodeBacDbContext db,
         ICurrentUserService currentUser,
         TimeProvider timeProvider,
+        IIdempotencyService idempotency,
         ILogger<MockExamsController> logger)
     {
         _db = db;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
+        _idempotency = idempotency;
         _logger = logger;
     }
 
@@ -105,6 +109,17 @@ public class MockExamsController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"mockexam-start:{studentId}:{id}",
+            requestPayload: null,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteStartExamAsync(id, studentId, token),
+            ct);
+    }
+
+    private async Task<MockExamStartDto> ExecuteStartExamAsync(Guid id, Guid studentId, CancellationToken ct)
+    {
         var exam = await _db.MockExams
             .AsNoTracking()
             .WhereActive()
@@ -227,7 +242,7 @@ public class MockExamsController : ControllerBase
                 Math.Max(0, exam.MaxAttempts - consumed - 1));
         }
 
-        return Ok(result);
+        return result;
     }
 
     // GET /api/v1/mock-exams/{id}/attempts/{attemptId}
@@ -326,6 +341,18 @@ public class MockExamsController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"mockexam-submit:{studentId}:{id}:{attemptId}",
+            requestPayload: request,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteSubmitExamAsync(id, attemptId, studentId, request, token),
+            ct);
+    }
+
+    private async Task<MockExamResultDto> ExecuteSubmitExamAsync(
+        Guid id, Guid attemptId, Guid studentId, MockExamSubmitRequest request, CancellationToken ct)
+    {
         var exam = await _db.MockExams
             .AsNoTracking()
             .WhereActive()
@@ -504,6 +531,6 @@ public class MockExamsController : ControllerBase
                 Math.Max(0, exam.MaxAttempts - consumedAttempts));
         }
 
-        return Ok(result);
+        return result;
     }
 }

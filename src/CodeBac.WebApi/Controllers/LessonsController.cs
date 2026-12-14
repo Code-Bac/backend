@@ -6,6 +6,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Extensions;
 using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -20,15 +21,18 @@ public class LessonsController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
+    private readonly IIdempotencyService _idempotency;
     private readonly ILogger<LessonsController> _logger;
 
     public LessonsController(
         CodeBacDbContext db,
         ICurrentUserService currentUser,
+        IIdempotencyService idempotency,
         ILogger<LessonsController> logger)
     {
         _db = db;
         _currentUser = currentUser;
+        _idempotency = idempotency;
         _logger = logger;
     }
 
@@ -139,6 +143,27 @@ public class LessonsController : ControllerBase
     [Authorize(Roles = "student")]
     public async Task<IActionResult> UpdateProgress(Guid id, [FromBody] ProgressUpdateDto dto, CancellationToken ct)
     {
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"lesson-progress:{studentId}:{id}",
+            requestPayload: dto,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteUpdateProgressAsync(id, studentId, dto, token),
+            ct);
+    }
+
+    private async Task<object> ExecuteUpdateProgressAsync(
+        Guid id,
+        Guid studentId,
+        ProgressUpdateDto dto,
+        CancellationToken ct)
+    {
         var lessonExists = await _db.Lessons
             .AsNoTracking()
             .WhereActive()
@@ -147,12 +172,6 @@ public class LessonsController : ControllerBase
         if (!lessonExists)
         {
             throw new NotFoundException("Lesson", id);
-        }
-
-        var studentId = _currentUser.UserId;
-        if (studentId == Guid.Empty)
-        {
-            throw new ForbiddenException("Invalid student identity.");
         }
 
         // Business Rule 1: Check if lesson has exercises
@@ -207,13 +226,13 @@ public class LessonsController : ControllerBase
 
         await tx.CommitAsync(ct);
 
-        return Ok(new
+        return new
         {
             lessonId = id,
             status = progress.Status.ToString().ToLowerInvariant(),
             completionPercentage = progress.CompletionPercentage,
             pointsAwarded
-        });
+        };
     }
 }
 

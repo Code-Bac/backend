@@ -68,6 +68,7 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
 
     // Infrastructure
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

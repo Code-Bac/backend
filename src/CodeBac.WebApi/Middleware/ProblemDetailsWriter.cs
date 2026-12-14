@@ -15,17 +15,7 @@ internal static class ProblemDetailsWriter
     private const string CorrelationHeader = "X-Correlation-Id";
     private const string ProblemContentType = "application/problem+json";
     private const int MaxCorrelationIdLength = 128;
-    private static readonly JsonSerializerOptions JsonOptions = CreateJsonOptions();
     private static readonly IReadOnlyDictionary<string, string[]> EmptyErrors = new Dictionary<string, string[]>();
-
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        options.Converters.Add(new JsonStringEnumConverter());
-        options.Converters.Add(new UtcDateTimeJsonConverter());
-        options.Converters.Add(new UtcDateTimeOffsetJsonConverter());
-        return options;
-    }
 
     public static string SanitizeCorrelationId(string? rawValue)
     {
@@ -132,7 +122,7 @@ internal static class ProblemDetailsWriter
         var envelope = BuildEnvelope(context, statusCode, code, detail, errors, extensions);
         context.Response.ContentType = ProblemContentType;
         context.Response.StatusCode = statusCode;
-        await context.Response.WriteAsync(JsonSerializer.Serialize(envelope, JsonOptions), ct);
+        await context.Response.WriteAsync(JsonSerializer.Serialize(envelope, CodeBacJsonOptions.Default), ct);
     }
 
     public static IActionResult CreateValidationErrorResult(ActionContext actionContext)

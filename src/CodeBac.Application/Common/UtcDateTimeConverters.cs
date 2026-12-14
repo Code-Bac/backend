@@ -4,6 +4,33 @@ using System.Text.Json.Serialization;
 namespace CodeBac.Application.Common;
 
 /// <summary>
+/// Shared <see cref="JsonSerializerOptions"/> enforcing camelCase property naming,
+/// string enums, and ISO-8601 UTC timestamps across controllers, ProblemDetails, and idempotency storage.
+/// </summary>
+public static class CodeBacJsonOptions
+{
+    public static JsonSerializerOptions Default { get; } = CreateDefault();
+
+    public static JsonSerializerOptions CreateDefault()
+    {
+        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
+        Configure(options);
+        return options;
+    }
+
+    public static void Configure(JsonSerializerOptions options)
+    {
+        options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.Converters.Add(new JsonStringEnumConverter());
+        options.Converters.Add(new UtcDateTimeJsonConverter());
+        options.Converters.Add(new UtcDateTimeOffsetJsonConverter());
+    }
+}
+
+/// <summary>
 /// Serializes <see cref="DateTime"/> values as ISO-8601 UTC strings (ending with <c>Z</c>).
 /// </summary>
 public sealed class UtcDateTimeJsonConverter : JsonConverter<DateTime>
@@ -42,4 +69,3 @@ public sealed class UtcDateTimeOffsetJsonConverter : JsonConverter<DateTimeOffse
     public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.ToUniversalTime());
 }
-

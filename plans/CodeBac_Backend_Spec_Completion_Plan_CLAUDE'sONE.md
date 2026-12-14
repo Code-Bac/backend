@@ -407,7 +407,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A7 · Idempotency keys for write paths
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Accept an optional `Idempotency-Key` header on write endpoints and guarantee one side effect per key.
 
@@ -1922,7 +1922,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A4** — Auth contract and missing flows
 - [x] **A5** — Profile access for all roles and leaderboard preference
 - [x] **A6** — API conventions pass
-- [ ] **A7** — Idempotency keys for write paths
+- [x] **A7** — Idempotency keys for write paths
 - [ ] **A8** — Content revision identity: nullable `content_id`
 - [ ] **A9** — AI service contract and mock (RAG Tutor & proxies)
 - [ ] **B1** — Exercise terminal states and `Attempted`

@@ -6,6 +6,7 @@ using CodeBac.Application.Options;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,7 @@ public class QuizzesController : ControllerBase
     private readonly ICurrentUserService _currentUser;
     private readonly AssessmentOptions _options;
     private readonly TimeProvider _timeProvider;
+    private readonly IIdempotencyService _idempotency;
     private readonly ILogger<QuizzesController> _logger;
 
     public QuizzesController(
@@ -32,12 +34,14 @@ public class QuizzesController : ControllerBase
         ICurrentUserService currentUser,
         IOptions<AssessmentOptions> options,
         TimeProvider timeProvider,
+        IIdempotencyService idempotency,
         ILogger<QuizzesController> logger)
     {
         _db = db;
         _currentUser = currentUser;
         _options = options.Value;
         _timeProvider = timeProvider;
+        _idempotency = idempotency;
         _logger = logger;
     }
 
@@ -82,6 +86,17 @@ public class QuizzesController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"quiz-start:{studentId}:{id}",
+            requestPayload: null,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteStartQuizAsync(id, studentId, token),
+            ct);
+    }
+
+    private async Task<QuizResultDto> ExecuteStartQuizAsync(Guid id, Guid studentId, CancellationToken ct)
+    {
         var quiz = await _db.Quizzes
             .AsNoTracking()
             .WhereActive()
@@ -249,7 +264,7 @@ public class QuizzesController : ControllerBase
                 allocated.Count);
         }
 
-        return Ok(result);
+        return result;
     }
 
     // GET /api/v1/quizzes/{id}/attempts/{attemptId}
@@ -356,6 +371,18 @@ public class QuizzesController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"quiz-submit:{studentId}:{id}:{attemptId}",
+            requestPayload: request,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteSubmitQuizAsync(id, attemptId, studentId, request, token),
+            ct);
+    }
+
+    private async Task<QuizSubmissionResultDto> ExecuteSubmitQuizAsync(
+        Guid id, Guid attemptId, Guid studentId, QuizSubmitRequest request, CancellationToken ct)
+    {
         var quiz = await _db.Quizzes
             .AsNoTracking()
             .WhereActive()
@@ -568,7 +595,7 @@ public class QuizzesController : ControllerBase
 
         var attemptsRemaining = Math.Max(0, maxAttempts - consumedAttempts);
 
-        return Ok(result with { AttemptsRemaining = attemptsRemaining });
+        return result with { AttemptsRemaining = attemptsRemaining };
     }
 
     // ── Question allocation ────────────────────────────────────────────

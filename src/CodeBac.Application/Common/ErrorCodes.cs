@@ -20,6 +20,7 @@ public static class ErrorCodes
     public const string NotFound = "NOT_FOUND";
     public const string MethodNotAllowed = "METHOD_NOT_ALLOWED";
     public const string Conflict = "CONFLICT";
+    public const string IdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED";
     public const string EmailAlreadyRegistered = "EMAIL_ALREADY_REGISTERED";
     public const string SubmissionLimitReached = "SUBMISSION_LIMIT_REACHED";
     public const string SubmissionLeaseExpired = "SUBMISSION_LEASE_EXPIRED";
