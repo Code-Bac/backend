@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.DTOs.Review;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
@@ -172,7 +173,8 @@ public class AdminController : ControllerBase
         }
 
         var generated = await _aiService.GenerateQuestionsAsync(
-            request.LessonId, request.Count, request.Difficulty, ct);
+            new GenerateQuestionsRequestDto(request.LessonId, request.Count, request.Difficulty),
+            ct);
 
         var adminId = _currentUser.UserId;
         var revisionIds = new List<Guid>();

@@ -67,6 +67,7 @@ builder.Services.AddApplication();
 builder.Services.AddAssessmentOptions(builder.Configuration);
 builder.Services.AddRunnerOptions(builder.Configuration);
 builder.Services.AddIdempotencyOptions(builder.Configuration);
+builder.Services.AddAiServiceOptions(builder.Configuration);
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
@@ -104,7 +105,16 @@ builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
     {
         client.BaseAddress = new Uri(baseUrl);
     }
-    client.Timeout = TimeSpan.FromSeconds(10);
+
+    // Shared secret for codebac-ai (AiService:InternalKey) — sent only when configured, never logged.
+    var internalKey = builder.Configuration["AiService:InternalKey"];
+    if (!string.IsNullOrWhiteSpace(internalKey))
+    {
+        client.DefaultRequestHeaders.Add("X-Internal-Key", internalKey);
+    }
+
+    var timeoutSeconds = builder.Configuration.GetValue<int?>("AiService:TimeoutSeconds") ?? 10;
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120));
 })
 .AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 

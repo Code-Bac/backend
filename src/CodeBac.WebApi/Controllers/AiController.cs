@@ -60,19 +60,25 @@ public class AiController : ControllerBase
             .Where(i => i.StudentId == studentId)
             .OrderByDescending(i => i.CreatedAt)
             .Take(10)
-            .Select(i => new { i.Prompt, i.Response })
+            .Select(i => new { i.Prompt, i.Response, i.CreatedAt })
             .ToListAsync(ct);
 
-        var recentMessages = recent
-            .Select(i => $"Q: {Truncate(i.Prompt, 200)} | A: {Truncate(i.Response, 400)}")
+        var history = recent
+            .OrderBy(i => i.CreatedAt)
+            .SelectMany(i => new[]
+            {
+                new TutorHistoryMessageDto("user", Truncate(i.Prompt, 200)),
+                new TutorHistoryMessageDto("assistant", Truncate(i.Response, 400))
+            })
             .ToList();
 
         var tutorResponse = await _aiService.AskTutorAsync(
-            new TutorRequest(
-                studentId,
-                request.Query.Trim(),
-                weakTopics.Select(t => t.LessonTitleEn),
-                recentMessages),
+            new TutorRequestDto(
+                Message: request.Query.Trim(),
+                History: history,
+                WeakTopics: weakTopics.Select(t => t.LessonTitleEn).ToList(),
+                LessonId: request.LessonId,
+                Language: "ar"),
             ct);
 
         _db.AiInteractions.Add(new AiInteraction
@@ -85,9 +91,15 @@ public class AiController : ControllerBase
         });
         await _db.SaveChangesAsync(ct);
 
+        var citations = tutorResponse.Sources.Count > 0
+            ? tutorResponse.Sources.Select(s => s.Title).ToList()
+            : tutorResponse.Citations;
+
         return Ok(new TutorResponseDto(
             tutorResponse.Answer,
-            tutorResponse.Citations.ToList()));
+            citations,
+            tutorResponse.Sources,
+            tutorResponse.OutOfScope));
     }
 
     private static string Truncate(string value, int maxLength) =>

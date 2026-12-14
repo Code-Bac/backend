@@ -4146,6 +4146,34 @@
               "type": "string"
             },
             "nullable": true
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TutorSourceDto"
+            },
+            "nullable": true
+          },
+          "outOfScope": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TutorSourceDto": {
+        "type": "object",
+        "properties": {
+          "sourceType": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

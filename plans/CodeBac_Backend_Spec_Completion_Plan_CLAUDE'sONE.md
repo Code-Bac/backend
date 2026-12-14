@@ -451,7 +451,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A9 · AI service contract and mock (RAG Tutor & proxies)
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Freeze the backend-owned AI contract and ship a deterministic fake so the AI team is not blocking. Note that `codebac-ai` provides the RAG Tutor (`POST /tutor/ask` and `GET /lessons`); personalization and recommendations are **not** part of the AI service and are handled purely by backend calculations (`WeakTopicService` / `D1`).
 
@@ -1924,7 +1924,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A6** — API conventions pass
 - [x] **A7** — Idempotency keys for write paths
 - [x] **A8** — Content revision identity: nullable `content_id`
-- [ ] **A9** — AI service contract and mock (RAG Tutor & proxies)
+- [x] **A9** — AI service contract and mock (RAG Tutor & proxies)
 - [ ] **B1** — Exercise terminal states and `Attempted`
 - [ ] **B2** — Lesson completion per §9.1
 - [ ] **B3** — Quiz score policy and points

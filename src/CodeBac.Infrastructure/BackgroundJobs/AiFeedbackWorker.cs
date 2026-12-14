@@ -1,3 +1,4 @@
+using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -89,7 +90,10 @@ public class AiFeedbackWorker : BackgroundService
         try
         {
             var exerciseDesc = submission.Exercise?.Description ?? "Python coding exercise";
-            var feedback = await aiService.GetCodeFeedbackAsync(submission.SubmittedCode, exerciseDesc, ct);
+            var review = await aiService.ReviewCodeAsync(
+                new CodeReviewRequestDto(exerciseDesc, "python", submission.SubmittedCode, []),
+                ct);
+            var feedback = review.Feedback;
 
             // 2. Commit conditionally (only if worker still owns the lease)
             var rowsAffected = await db.Database.ExecuteSqlInterpolatedAsync($@"

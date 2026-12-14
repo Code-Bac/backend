@@ -88,7 +88,7 @@ public class CorrelationTests : IClassFixture<TestWebApplicationFactory>
                     {
                         b.PrimaryHandler = new RecordingHandler(
                             capturedAi,
-                            """{"answer":"Try breaking the problem down.","citations":["Lesson 1"]}""");
+                            """{"answer":"Try breaking the problem down.","sources":[{"sourceType":"lesson","sourceId":"l-1","title":"Lesson 1"}],"outOfScope":false}""");
                     });
                 });
 
@@ -147,7 +147,7 @@ public class CorrelationTests : IClassFixture<TestWebApplicationFactory>
         runResp.Headers.GetValues("X-Correlation-Id").Single().Should().Be(runnerCorrelation);
 
         capturedAi.Should().Contain(
-            x => x.Uri.AbsolutePath.EndsWith("/internal/v1/tutor", StringComparison.OrdinalIgnoreCase)
+            x => x.Uri.AbsolutePath.EndsWith("/tutor/ask", StringComparison.OrdinalIgnoreCase)
                  && x.CorrelationId == aiCorrelation,
             "the AI HTTP call initiated by POST /api/v1/ai/tutor must carry the caller's X-Correlation-Id");
 

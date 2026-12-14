@@ -1,0 +1,69 @@
+namespace CodeBac.Application.DTOs.Ai;
+
+public record TutorHistoryMessageDto(string Role, string Content);
+
+/// <summary>Request payload sent to <c>POST /tutor/ask</c> on <c>codebac-ai</c>.</summary>
+public record TutorRequestDto(
+    string Message,
+    IReadOnlyList<TutorHistoryMessageDto> History,
+    IReadOnlyList<string> WeakTopics,
+    Guid? LessonId = null,
+    string Language = "ar");
+
+/// <summary>Grounding source returned by the RAG Tutor.</summary>
+public record TutorSourceDto(string SourceType, string SourceId, string Title);
+
+/// <summary>Lesson metadata returned by <c>GET /lessons</c> on <c>codebac-ai</c>.</summary>
+public record IndexedLessonDto(string LessonId, string Title, string? UnitTitle = null);
+
+public record IndexedLessonsResponseDto(IReadOnlyList<IndexedLessonDto> Lessons);
+
+/// <summary>Request payload for <c>POST /internal/hint</c>.</summary>
+public record HintRequestDto(
+    string ExerciseStatement,
+    string? SourceCode,
+    int HintNumber,
+    string Language = "python");
+
+public record HintResponseDto(string Hint, bool IsFallback = false);
+
+public record CodeReviewTestResultDto(
+    string? Input,
+    string ExecutionStatus,
+    bool Passed,
+    bool IsHidden);
+
+/// <summary>Request payload for <c>POST /internal/code-review</c>.</summary>
+public record CodeReviewRequestDto(
+    string ExerciseStatement,
+    string Language,
+    string SourceCode,
+    IReadOnlyList<CodeReviewTestResultDto> TestResults);
+
+public record CodeReviewResponseDto(string Feedback);
+
+/// <summary>Request payload for <c>POST /internal/generate-questions</c>.</summary>
+public record GenerateQuestionsRequestDto(
+    Guid LessonId,
+    int Count,
+    string? Difficulty = null);
+
+/// <summary>One AI-generated question awaiting reviewer approval.</summary>
+public record GeneratedQuestionDto(
+    string QuestionText,
+    string Difficulty,
+    IReadOnlyList<string> Options,
+    int CorrectIndex,
+    string? Explanation);
+
+/// <summary>Request payload for <c>POST /internal/index</c>.</summary>
+public record IndexContentRequestDto(
+    string SourceType,
+    string SourceId,
+    string Text,
+    IReadOnlyDictionary<string, string>? Metadata = null);
+
+public record IndexContentResponseDto(int ChunksIndexed);
+
+public record AiHealthResponseDto(bool Ok);
+

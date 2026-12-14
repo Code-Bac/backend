@@ -110,6 +110,16 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddAiServiceOptions(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddOptions<AiServiceOptions>()
+            .Bind(config.GetSection(AiServiceOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        return services;
+    }
+
     public static IServiceCollection AddSwaggerServices(this IServiceCollection services)
     {
         services.AddEndpointsApiExplorer();

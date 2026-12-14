@@ -1,17 +1,19 @@
+using CodeBac.Application.DTOs.Ai;
+
 namespace CodeBac.Application.Interfaces;
 
-public record TutorRequest(Guid StudentId, string Query, IEnumerable<string> WeakTopics, IEnumerable<string> RecentMessages);
-public record TutorResponse(string Answer, IEnumerable<string> Citations);
-
+/// <summary>
+/// Typed client contract for <c>codebac-ai</c> (RAG Tutor + internal AI proxy calls, §15.7).
+/// Personalization and recommendations are backend-owned (<see cref="IWeakTopicService"/>) and
+/// are intentionally excluded from this contract.
+/// </summary>
 public interface IAiService
 {
-    Task<TutorResponse> AskTutorAsync(TutorRequest request, CancellationToken ct = default);
-    Task<string> GetCodeFeedbackAsync(string code, string exerciseDescription, CancellationToken ct = default);
-
-    /// <summary>
-    /// Generates draft questions for a lesson (admin pipeline, Task BE-18). Returns an
-    /// empty list when the AI service is unreachable — the caller reports that to the admin.
-    /// </summary>
-    Task<IReadOnlyList<DTOs.Review.GeneratedQuestionDto>> GenerateQuestionsAsync(
-        Guid lessonId, int count, string? difficulty, CancellationToken ct = default);
+    Task<TutorResponseDto> AskTutorAsync(TutorRequestDto request, CancellationToken ct = default);
+    Task<IndexedLessonsResponseDto> GetIndexedLessonsAsync(CancellationToken ct = default);
+    Task<CodeReviewResponseDto> ReviewCodeAsync(CodeReviewRequestDto request, CancellationToken ct = default);
+    Task<HintResponseDto> GetHintAsync(HintRequestDto request, CancellationToken ct = default);
+    Task<IReadOnlyList<GeneratedQuestionDto>> GenerateQuestionsAsync(GenerateQuestionsRequestDto request, CancellationToken ct = default);
+    Task<IndexContentResponseDto> IndexContentAsync(IndexContentRequestDto request, CancellationToken ct = default);
+    Task<AiHealthResponseDto> CheckHealthAsync(CancellationToken ct = default);
 }

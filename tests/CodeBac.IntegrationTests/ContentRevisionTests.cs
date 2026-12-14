@@ -2,11 +2,13 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.DTOs.Review;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.IntegrationTests.Fakes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -47,7 +49,7 @@ public class ContentRevisionTests : IClassFixture<TestWebApplicationFactory>
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IAiService>();
-                services.AddSingleton<IAiService>(new StubQuestionAiService([fakeQuestion]));
+                services.AddSingleton<IAiService>(new FakeAiService { GeneratedQuestionsOverride = [fakeQuestion] });
             });
         });
 
@@ -369,19 +371,6 @@ public class ContentRevisionTests : IClassFixture<TestWebApplicationFactory>
         db.Lessons.Add(lesson);
         await db.SaveChangesAsync();
         return (subject, unit, lesson);
-    }
-
-    private sealed class StubQuestionAiService(IReadOnlyList<GeneratedQuestionDto> questions) : IAiService
-    {
-        public Task<TutorResponse> AskTutorAsync(TutorRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new TutorResponse("ok", []));
-
-        public Task<string> GetCodeFeedbackAsync(string code, string exerciseDescription, CancellationToken ct = default) =>
-            Task.FromResult("ok");
-
-        public Task<IReadOnlyList<GeneratedQuestionDto>> GenerateQuestionsAsync(
-            Guid lessonId, int count, string? difficulty, CancellationToken ct = default) =>
-            Task.FromResult(questions);
     }
 }
 

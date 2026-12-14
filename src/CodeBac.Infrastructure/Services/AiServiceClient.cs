@@ -1,57 +1,149 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using CodeBac.Application.Common;
-using CodeBac.Application.DTOs.Review;
+using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
-using Microsoft.Extensions.Configuration;
+using CodeBac.Application.Options;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace CodeBac.Infrastructure.Services;
 
 public class AiServiceClient : IAiService
 {
+    private const int MaxAnswerLength = 8000;
+    private const int MaxFeedbackLength = 8000;
+    private const int MaxHintLength = 4000;
+    private const int MaxTitleLength = 256;
+    private const int MaxSourceIdLength = 128;
+    private const int MaxSourcesCount = 20;
+    private const int MaxQuestionsCount = 20;
+    private const int MaxOptionsCount = 6;
+
     private readonly HttpClient _http;
-    private readonly IConfiguration _config;
+    private readonly IOptionsMonitor<AiServiceOptions> _options;
     private readonly ILogger<AiServiceClient> _logger;
 
-    public AiServiceClient(HttpClient http, IConfiguration config, ILogger<AiServiceClient> logger)
+    public AiServiceClient(
+        HttpClient http,
+        IOptionsMonitor<AiServiceOptions> options,
+        ILogger<AiServiceClient> logger)
     {
         _http = http;
-        _config = config;
+        _options = options;
         _logger = logger;
     }
 
-    public async Task<TutorResponse> AskTutorAsync(TutorRequest request, CancellationToken ct = default)
+    private bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(_options.CurrentValue.BaseUrl) ||
+        _http.BaseAddress is not null;
+
+    public async Task<TutorResponseDto> AskTutorAsync(TutorRequestDto request, CancellationToken ct = default)
     {
-        var baseUrl = _config["AiService:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
+        if (!IsConfigured)
         {
-            return new TutorResponse("The AI Tutor is currently in offline mode. Please review textbook lesson materials.", new[] { "Textbook" });
+            return new TutorResponseDto(
+                "The AI Tutor is currently in offline mode. Please review textbook lesson materials.",
+                ["Textbook"],
+                [],
+                outOfScope: false);
         }
 
-        try
-        {
-            var response = await _http.PostAsJsonAsync("/internal/v1/tutor", request, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("AI Tutor API returned status {StatusCode}", response.StatusCode);
-                return new TutorResponse("The AI Tutor is temporarily taking a break. Please review the textbook lesson content.", new[] { "Textbook" });
-            }
+        var payload = await SendJsonAsync<AiTutorHttpPayload>(
+            () => CreatePostRequest("/tutor/ask", request),
+            "AI Tutor",
+            ErrorCodes.AiUnavailable,
+            ct);
 
-            var result = await response.Content.ReadFromJsonAsync<TutorResponse>(cancellationToken: ct);
-            return result ?? new TutorResponse("Unable to parse AI Tutor response.", Array.Empty<string>());
-        }
-        catch (Exception ex)
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Answer))
         {
-            _logger.LogError(ex, "Failed to communicate with AI Tutor microservice.");
-            return new TutorResponse("The AI Tutor is temporarily taking a break. Please review the textbook lesson content.", new[] { "Textbook" });
+            throw new ServiceUnavailableException("AI Tutor service returned an empty answer.", ErrorCodes.AiUnavailable);
         }
+
+        var answer = Truncate(payload.Answer, MaxAnswerLength);
+        var sources = SanitizeSources(payload.Sources);
+        var citations = sources.Count > 0
+            ? sources.Select(s => s.Title).ToList()
+            : (payload.Citations ?? [])
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => Truncate(c, MaxTitleLength))
+                .Take(MaxSourcesCount)
+                .ToList();
+
+        return new TutorResponseDto(answer, citations, sources, payload.OutOfScope);
+    }
+
+    public async Task<IndexedLessonsResponseDto> GetIndexedLessonsAsync(CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            return new IndexedLessonsResponseDto([]);
+        }
+
+        var payload = await SendJsonAsync<IndexedLessonsResponseDto>(
+            () => CreateGetRequest("/lessons"),
+            "AI indexed lessons",
+            ErrorCodes.AiUnavailable,
+            ct);
+
+        var sanitized = (payload?.Lessons ?? [])
+            .Where(l => IsValidIdentifier(l.LessonId) && !string.IsNullOrWhiteSpace(l.Title))
+            .Take(500)
+            .Select(l => new IndexedLessonDto(
+                l.LessonId.Trim(),
+                Truncate(l.Title, MaxTitleLength),
+                string.IsNullOrWhiteSpace(l.UnitTitle) ? null : Truncate(l.UnitTitle, MaxTitleLength)))
+            .ToList();
+
+        return new IndexedLessonsResponseDto(sanitized);
+    }
+
+    public async Task<CodeReviewResponseDto> ReviewCodeAsync(CodeReviewRequestDto request, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            return new CodeReviewResponseDto("AI feedback is unavailable.");
+        }
+
+        var payload = await SendJsonAsync<CodeReviewResponseDto>(
+            () => CreatePostRequest("/internal/code-review", request),
+            "AI code review",
+            ErrorCodes.AiFeedbackUnavailable,
+            ct);
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Feedback))
+        {
+            throw new ServiceUnavailableException("AI feedback service returned empty feedback.", ErrorCodes.AiFeedbackUnavailable);
+        }
+
+        return new CodeReviewResponseDto(Truncate(payload.Feedback, MaxFeedbackLength));
+    }
+
+    public async Task<HintResponseDto> GetHintAsync(HintRequestDto request, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            return new HintResponseDto(string.Empty, IsFallback: true);
+        }
+
+        var payload = await SendJsonAsync<HintResponseDto>(
+            () => CreatePostRequest("/internal/hint", request),
+            "AI hint",
+            ErrorCodes.AiUnavailable,
+            ct);
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Hint))
+        {
+            throw new ServiceUnavailableException("AI hint service returned an empty hint.", ErrorCodes.AiUnavailable);
+        }
+
+        return new HintResponseDto(Truncate(payload.Hint, MaxHintLength), IsFallback: false);
     }
 
     public async Task<IReadOnlyList<GeneratedQuestionDto>> GenerateQuestionsAsync(
-        Guid lessonId, int count, string? difficulty, CancellationToken ct = default)
+        GenerateQuestionsRequestDto request, CancellationToken ct = default)
     {
-        var baseUrl = _config["AiService:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
+        if (!IsConfigured)
         {
             _logger.LogWarning("AI question generation requested but AiService:BaseUrl is not configured.");
             return [];
@@ -59,62 +151,205 @@ public class AiServiceClient : IAiService
 
         try
         {
-            var payload = new { lessonId, count, difficulty };
-            var response = await _http.PostAsJsonAsync("/internal/v1/generate-questions", payload, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("AI question generation returned {StatusCode}", response.StatusCode);
-                return [];
-            }
+            var payload = await SendJsonAsync<GenerationPayload>(
+                () => CreatePostRequest("/internal/generate-questions", request),
+                "AI question generation",
+                ErrorCodes.AiUnavailable,
+                ct);
 
-            var result = await response.Content
-                .ReadFromJsonAsync<GenerationPayload>(cancellationToken: ct);
-
-            return result?.Questions ?? [];
+            var limit = Math.Clamp(request.Count, 1, MaxQuestionsCount);
+            return (payload?.Questions ?? [])
+                .Where(q =>
+                    !string.IsNullOrWhiteSpace(q.QuestionText) &&
+                    q.Options is { Count: >= 2 } &&
+                    q.Options.All(o => !string.IsNullOrWhiteSpace(o)) &&
+                    q.CorrectIndex >= 0 &&
+                    q.CorrectIndex < Math.Min(q.Options.Count, MaxOptionsCount))
+                .Take(limit)
+                .Select(q => new GeneratedQuestionDto(
+                    Truncate(q.QuestionText, 2000),
+                    Truncate(string.IsNullOrWhiteSpace(q.Difficulty) ? "Medium" : q.Difficulty, 32),
+                    q.Options.Take(MaxOptionsCount).Select(o => Truncate(o, 500)).ToList(),
+                    q.CorrectIndex,
+                    string.IsNullOrWhiteSpace(q.Explanation) ? null : Truncate(q.Explanation, 2000)))
+                .ToList();
         }
-        catch (Exception ex)
+        catch (ServiceUnavailableException ex)
         {
-            _logger.LogError(ex, "Failed to generate questions via AI service.");
+            _logger.LogWarning(ex, "AI question generation failed; returning empty draft list.");
             return [];
         }
     }
 
-    private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionDto> Questions);
-
-    public async Task<string> GetCodeFeedbackAsync(string code, string exerciseDescription, CancellationToken ct = default)
+    public async Task<IndexContentResponseDto> IndexContentAsync(IndexContentRequestDto request, CancellationToken ct = default)
     {
-        var baseUrl = _config["AiService:BaseUrl"];
-        if (string.IsNullOrWhiteSpace(baseUrl))
+        if (!IsConfigured)
         {
-            // The AI service is not configured: fail fast and permanently rather than
-            // burning the retry budget on a configuration gap.
-            return "AI feedback is unavailable.";
+            return new IndexContentResponseDto(0);
         }
 
-        // Communication failures THROW so the AiFeedbackWorker's claim/lease/retry machinery
-        // can retry with backoff instead of committing a placeholder as final feedback.
+        var payload = await SendJsonAsync<IndexContentResponseDto>(
+            () => CreatePostRequest("/internal/index", request),
+            "AI indexing",
+            ErrorCodes.AiUnavailable,
+            ct);
+
+        return new IndexContentResponseDto(Math.Max(0, payload?.ChunksIndexed ?? 0));
+    }
+
+    public async Task<AiHealthResponseDto> CheckHealthAsync(CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            return new AiHealthResponseDto(false);
+        }
+
         try
         {
-            var payload = new { code, description = exerciseDescription };
-            var response = await _http.PostAsJsonAsync("/internal/v1/code-feedback", payload, ct);
+            var payload = await SendJsonAsync<AiHealthResponseDto>(
+                () => CreateGetRequest("/internal/health"),
+                "AI health check",
+                ErrorCodes.AiUnavailable,
+                ct);
+            return new AiHealthResponseDto(payload?.Ok ?? false);
+        }
+        catch (ServiceUnavailableException)
+        {
+            return new AiHealthResponseDto(false);
+        }
+    }
+
+    private async Task<TPayload?> SendJsonAsync<TPayload>(
+        Func<HttpRequestMessage> buildRequest,
+        string operationName,
+        string errorCode,
+        CancellationToken ct)
+    {
+        var timeoutSeconds = Math.Clamp(_options.CurrentValue.TimeoutSeconds, 1, 120);
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
+
+        try
+        {
+            using var msg = buildRequest();
+            using var response = await _http.SendAsync(msg, timeoutCts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("AI code-feedback endpoint returned {StatusCode}", response.StatusCode);
-                throw new ServiceUnavailableException("AI feedback service failed.", "AI_FEEDBACK_UNAVAILABLE");
+                _logger.LogWarning("{Operation} returned status {StatusCode}.", operationName, response.StatusCode);
+                throw new ServiceUnavailableException($"{operationName} failed.", errorCode);
             }
 
-            var result = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(cancellationToken: ct);
-            return result?.GetValueOrDefault("feedback") ?? "Feedback generated.";
+            return await response.Content.ReadFromJsonAsync<TPayload>(
+                CodeBacJsonOptions.Default, timeoutCts.Token);
         }
         catch (ServiceUnavailableException)
         {
             throw;
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            _logger.LogError(ex, "Failed to get AI code feedback.");
-            throw new ServiceUnavailableException("AI feedback service unreachable.", "AI_FEEDBACK_UNAVAILABLE");
+            _logger.LogWarning("{Operation} timed out after {TimeoutSeconds}s.", operationName, timeoutSeconds);
+            throw new ServiceUnavailableException($"{operationName} timed out.", errorCode);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            _logger.LogError(ex, "{Operation} failed to communicate with AI service.", operationName);
+            throw new ServiceUnavailableException($"{operationName} unreachable.", errorCode);
         }
     }
-}
 
+    private HttpRequestMessage CreatePostRequest<T>(string path, T payload)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Post, BuildTargetUri(path))
+        {
+            Content = JsonContent.Create(payload, options: CodeBacJsonOptions.Default)
+        };
+        AttachInternalKeyIfNeeded(req);
+        return req;
+    }
+
+    private HttpRequestMessage CreateGetRequest(string path)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, BuildTargetUri(path));
+        AttachInternalKeyIfNeeded(req);
+        return req;
+    }
+
+    private Uri BuildTargetUri(string path)
+    {
+        if (_http.BaseAddress is not null)
+        {
+            return new Uri(path, UriKind.Relative);
+        }
+
+        var configuredBase = _options.CurrentValue.BaseUrl?.TrimEnd('/');
+        return new Uri($"{configuredBase}{path}", UriKind.Absolute);
+    }
+
+    private void AttachInternalKeyIfNeeded(HttpRequestMessage request)
+    {
+        var key = _options.CurrentValue.InternalKey;
+        if (!string.IsNullOrWhiteSpace(key) && !request.Headers.Contains("X-Internal-Key"))
+        {
+            request.Headers.TryAddWithoutValidation("X-Internal-Key", key);
+        }
+    }
+
+    private static IReadOnlyList<TutorSourceDto> SanitizeSources(IReadOnlyList<TutorSourceDto>? raw)
+    {
+        if (raw is null || raw.Count == 0)
+        {
+            return [];
+        }
+
+        return raw
+            .Where(s =>
+                !string.IsNullOrWhiteSpace(s.SourceType) &&
+                IsValidIdentifier(s.SourceId) &&
+                !string.IsNullOrWhiteSpace(s.Title))
+            .Take(MaxSourcesCount)
+            .Select(s => new TutorSourceDto(
+                Truncate(s.SourceType, 32),
+                s.SourceId.Trim(),
+                Truncate(s.Title, MaxTitleLength)))
+            .ToList();
+    }
+
+    private static bool IsValidIdentifier(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.Length > MaxSourceIdLength)
+        {
+            return false;
+        }
+
+        foreach (var ch in trimmed)
+        {
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string Truncate(string? value, int maxLength)
+    {
+        var trimmed = value?.Trim() ?? string.Empty;
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
+    private sealed record AiTutorHttpPayload(
+        string? Answer,
+        IReadOnlyList<TutorSourceDto>? Sources,
+        bool OutOfScope,
+        IReadOnlyList<string>? Citations = null);
+
+    private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionDto> Questions);
+}
