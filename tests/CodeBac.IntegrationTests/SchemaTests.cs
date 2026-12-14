@@ -47,6 +47,27 @@ public class SchemaTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public void RenamedColumnsExist()
+    {
+        var options = new DbContextOptionsBuilder<CodeBacDbContext>()
+            .UseNpgsql("Host=localhost;Database=codebac_model_check;Username=postgres;Password=postgres")
+            .Options;
+
+        using var db = new CodeBacDbContext(options);
+
+        var resource = db.Model.FindEntityType(typeof(LearningResource))!;
+        resource.FindProperty(nameof(LearningResource.Title))!.GetColumnName().Should().Be("title");
+        resource.FindProperty("Caption").Should().BeNull();
+
+        var revision = db.Model.FindEntityType(typeof(ContentRevision))!;
+        revision.FindProperty(nameof(ContentRevision.EntityType))!.GetColumnName().Should().Be("content_type");
+        revision.FindProperty(nameof(ContentRevision.ContentSnapshot))!.GetColumnName().Should().Be("content_data");
+        revision.FindProperty(nameof(ContentRevision.AuthorId))!.GetColumnName().Should().Be("created_by");
+        revision.FindProperty(nameof(ContentRevision.RevisionNumber))!.GetColumnName().Should().Be("revision_number");
+        revision.FindProperty(nameof(ContentRevision.EntityId))!.GetColumnName().Should().Be("entity_id");
+    }
+
+    [Fact]
     public async Task SpecColumns_RoundTrip_TextbookReference_EstimatedDuration_And_Difficulty()
     {
         using var scope = _factory.Services.CreateScope();

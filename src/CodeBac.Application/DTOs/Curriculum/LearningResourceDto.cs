@@ -5,6 +5,6 @@ public record LearningResourceDto(
     Guid LessonId,
     string ResourceType,
     string Url,
-    string? Caption
+    string? Title
 );
 

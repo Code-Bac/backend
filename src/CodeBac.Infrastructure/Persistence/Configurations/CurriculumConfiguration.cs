@@ -72,7 +72,7 @@ public class LearningResourceConfiguration : IEntityTypeConfiguration<LearningRe
         e.Property(x => x.LessonId).HasColumnName("lesson_id");
         e.Property(x => x.ResourceType).HasColumnName("resource_type").IsRequired();
         e.Property(x => x.Url).HasColumnName("url").IsRequired();
-        e.Property(x => x.Caption).HasColumnName("caption");
+        e.Property(x => x.Title).HasColumnName("title");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Lesson).WithMany(x => x.Resources)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);

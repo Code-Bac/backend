@@ -2621,7 +2621,7 @@
             "type": "string",
             "nullable": true
           },
-          "caption": {
+          "title": {
             "type": "string",
             "nullable": true
           }
@@ -3570,6 +3570,10 @@
               "$ref": "#/components/schemas/RevisionReviewDto"
             },
             "nullable": true
+          },
+          "revisionNumber": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -3621,6 +3625,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "revisionNumber": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false

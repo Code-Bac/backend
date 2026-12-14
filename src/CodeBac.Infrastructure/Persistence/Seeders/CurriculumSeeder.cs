@@ -149,7 +149,7 @@ public static class CurriculumSeeder
                     LessonId = lesson.Id,
                     ResourceType = "video",
                     Url = $"https://example.com/codebac/videos/u{unitIndex + 1:00}l{lessonIndex + 1:00}",
-                    Caption = $"فيديو الدرس: {lessonDef.TitleAr}",
+                    Title = $"فيديو الدرس: {lessonDef.TitleAr}",
                     CreatedAt = now
                 });
 

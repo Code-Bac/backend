@@ -301,7 +301,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A2c · Resource and revision column alignment
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** - `LEARNING_RESOURCES`: rename `caption` to `title`.
 - `CONTENT_REVISIONS`: map `EntityType` to `content_type`, `ContentSnapshot` to `content_data`, `AuthorId` to `created_by`; add `revision_number`; leave `content_id` for A8.
@@ -1917,7 +1917,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [ ] **H5** — Demo database hygiene *(code, isolation tests, and reset docs complete; pending manual Neon password rotation)*
 - [x] **A2a** — Spec columns and indexes
 - [x] **A2b** — Soft delete
-- [ ] **A2c** — Resource and revision column alignment
+- [x] **A2c** — Resource and revision column alignment
 - [ ] **A3** — RFC 7807 error contract
 - [ ] **A4** — Auth contract and missing flows
 - [ ] **A5** — Profile access for all roles and leaderboard preference

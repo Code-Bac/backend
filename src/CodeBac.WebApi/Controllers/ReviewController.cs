@@ -52,7 +52,8 @@ public class ReviewController : ControllerBase
                 r.EntityId,
                 r.Status.ToString(),
                 r.AuthorId,
-                r.CreatedAt))
+                r.CreatedAt,
+                r.RevisionNumber))
             .ToListAsync(ct);
 
         return Ok(revisions);
@@ -83,7 +84,8 @@ public class ReviewController : ControllerBase
             revision.Reviews
                 .OrderBy(rv => rv.ReviewedAt)
                 .Select(rv => new RevisionReviewDto(rv.ReviewerId, rv.Decision, rv.Comments, rv.ReviewedAt))
-                .ToList()));
+                .ToList(),
+            revision.RevisionNumber));
     }
 
     // POST /api/v1/review/revisions/{id}/approve

@@ -9,7 +9,8 @@ public record RevisionSummaryDto(
     Guid EntityId,
     string Status,
     Guid AuthorId,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int RevisionNumber = 1);
 
 /// <summary>Full revision detail with the raw JSON snapshot and review history.</summary>
 public record RevisionDetailDto(
@@ -20,7 +21,8 @@ public record RevisionDetailDto(
     Guid AuthorId,
     string ContentSnapshot,
     DateTime CreatedAt,
-    IReadOnlyList<RevisionReviewDto> Reviews);
+    IReadOnlyList<RevisionReviewDto> Reviews,
+    int RevisionNumber = 1);
 
 public record RevisionReviewDto(
     Guid ReviewerId,

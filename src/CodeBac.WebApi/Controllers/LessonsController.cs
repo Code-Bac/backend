@@ -102,7 +102,7 @@ public class LessonsController : ControllerBase
             : null;
 
         var resourcesDto = lesson.Resources
-            .Select(r => new LearningResourceDto(r.Id, r.LessonId, r.ResourceType, r.Url, r.Caption))
+            .Select(r => new LearningResourceDto(r.Id, r.LessonId, r.ResourceType, r.Url, r.Title))
             .ToList();
 
         var glossaryDto = lesson.GlossaryTerms

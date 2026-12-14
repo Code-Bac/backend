@@ -286,12 +286,12 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.Property<Guid>("AuthorId")
                         .HasColumnType("uuid")
-                        .HasColumnName("author_id");
+                        .HasColumnName("created_by");
 
                     b.Property<string>("ContentSnapshot")
                         .IsRequired()
                         .HasColumnType("text")
-                        .HasColumnName("content_snapshot");
+                        .HasColumnName("content_data");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -304,7 +304,13 @@ namespace CodeBac.Infrastructure.Migrations
                     b.Property<string>("EntityType")
                         .IsRequired()
                         .HasColumnType("text")
-                        .HasColumnName("entity_type");
+                        .HasColumnName("content_type");
+
+                    b.Property<int>("RevisionNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("revision_number");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -672,10 +678,6 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("resource_id");
 
-                    b.Property<string>("Caption")
-                        .HasColumnType("text")
-                        .HasColumnName("caption");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -700,6 +702,10 @@ namespace CodeBac.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("resource_type");
+
+                    b.Property<string>("Title")
+                        .HasColumnType("text")
+                        .HasColumnName("title");
 
                     b.Property<string>("Url")
                         .IsRequired()
