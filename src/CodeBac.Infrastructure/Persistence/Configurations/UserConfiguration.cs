@@ -41,7 +41,10 @@ public class StudentProfileConfiguration : IEntityTypeConfiguration<StudentProfi
         e.Property(x => x.Id).HasColumnName("student_profile_id");
         e.Property(x => x.StudentId).HasColumnName("student_id");
         e.Property(x => x.TotalPoints).HasColumnName("total_points");
-        e.Property(x => x.LeaderboardOptIn).HasColumnName("leaderboard_opt_in");
+        e.Property(x => x.LeaderboardOptIn)
+            .HasColumnName("leaderboard_opt_in")
+            .HasDefaultValueSql("TRUE")
+            .ValueGeneratedNever();
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
     }
 }

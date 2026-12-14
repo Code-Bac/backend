@@ -364,7 +364,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A5 · Profile access for all roles and leaderboard preference
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Make `GET /users/me` and `PUT /users/profile` available to `Student`, `Parent`, `Admin`, and `Reviewer` with role-aware fields.
 
@@ -1920,7 +1920,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A2c** — Resource and revision column alignment
 - [x] **A3** — RFC 7807 error contract
 - [x] **A4** — Auth contract and missing flows
-- [ ] **A5** — Profile access for all roles and leaderboard preference
+- [x] **A5** — Profile access for all roles and leaderboard preference
 - [ ] **A6** — API conventions pass
 - [ ] **A7** — Idempotency keys for write paths
 - [ ] **A8** — Content revision identity: nullable `content_id`

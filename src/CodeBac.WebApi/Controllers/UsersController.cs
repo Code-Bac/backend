@@ -14,7 +14,7 @@ namespace CodeBac.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/users")]
-[Authorize(Roles = "student")]
+[Authorize]
 public class UsersController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
@@ -37,25 +37,27 @@ public class UsersController : ControllerBase
         _userManager = userManager;
     }
 
-    private Guid StudentId => _currentUser.UserId == Guid.Empty
-        ? throw new ForbiddenException("Invalid student identity.")
+    private Guid CurrentUserId => _currentUser.UserId == Guid.Empty
+        ? throw new ForbiddenException("Invalid user identity.")
         : _currentUser.UserId;
 
     // GET /api/v1/users/me
     [HttpGet("me")]
     public async Task<ActionResult<UserProfileDto>> GetMe(CancellationToken ct)
     {
-        var studentId = StudentId;
+        var userId = CurrentUserId;
 
         var user = await _db.Users
             .AsNoTracking()
             .Include(u => u.StudentProfile)
-            .FirstOrDefaultAsync(u => u.Id == studentId, ct);
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
 
         if (user == null)
         {
-            throw new NotFoundException("User", studentId);
+            throw new NotFoundException("User", userId);
         }
+
+        var isStudent = user.Role == UserRole.Student;
 
         return Ok(new UserProfileDto(
             user.Id,
@@ -64,8 +66,8 @@ public class UsersController : ControllerBase
             user.Role.ToString().ToLowerInvariant(),
             user.Gender,
             user.EmailVerified,
-            user.StudentProfile?.TotalPoints ?? 0,
-            user.StudentProfile?.LeaderboardOptIn ?? false,
+            isStudent ? user.StudentProfile?.TotalPoints ?? 0 : null,
+            isStudent ? user.StudentProfile?.LeaderboardOptIn ?? true : null,
             user.CreatedAt));
     }
 
@@ -73,9 +75,10 @@ public class UsersController : ControllerBase
     // Single unified analytics payload (Task BE-14): points, badge, streak, curriculum
     // progress and weak topics, aggregated in a handful of parallelizable queries.
     [HttpGet("me/dashboard")]
+    [Authorize(Roles = "student")]
     public async Task<ActionResult<StudentDashboardDto>> GetDashboard(CancellationToken ct)
     {
-        var studentId = StudentId;
+        var studentId = CurrentUserId;
 
         var profile = await _db.StudentProfiles
             .AsNoTracking()
@@ -133,20 +136,39 @@ public class UsersController : ControllerBase
     [HttpPut("profile")]
     public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request, CancellationToken ct)
     {
-        var studentId = StudentId;
+        var userId = CurrentUserId;
 
         var user = await _db.Users
             .Include(u => u.StudentProfile)
-            .FirstOrDefaultAsync(u => u.Id == studentId, ct);
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
 
         if (user == null)
         {
-            throw new NotFoundException("User", studentId);
+            throw new NotFoundException("User", userId);
         }
 
-        if (!string.IsNullOrWhiteSpace(request.FullName))
+        if (request.LeaderboardOptIn.HasValue && user.Role != UserRole.Student)
         {
-            user.FullName = request.FullName.Trim();
+            throw new ForbiddenException("Only students can update leaderboard preferences.");
+        }
+
+        if (request.FullName is not null)
+        {
+            var trimmedName = request.FullName.Trim();
+            if (string.IsNullOrEmpty(trimmedName) || trimmedName.Length > 100)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]> { ["fullName"] = ["Full name must be between 1 and 100 characters."] });
+            }
+
+            user.FullName = trimmedName;
+            var appUser = await _userManager.FindByIdAsync(userId.ToString());
+            if (appUser != null)
+            {
+                appUser.FullName = trimmedName;
+                await _userManager.UpdateAsync(appUser);
+            }
         }
 
         if (request.Gender.HasValue)
@@ -154,9 +176,21 @@ public class UsersController : ControllerBase
             user.Gender = request.Gender.Value;
         }
 
-        if (request.LeaderboardOptIn.HasValue && user.StudentProfile != null)
+        if (request.LeaderboardOptIn.HasValue && user.Role == UserRole.Student)
         {
-            user.StudentProfile.LeaderboardOptIn = request.LeaderboardOptIn.Value;
+            if (user.StudentProfile == null)
+            {
+                user.StudentProfile = new StudentProfile
+                {
+                    StudentId = user.Id,
+                    LeaderboardOptIn = request.LeaderboardOptIn.Value
+                };
+                _db.StudentProfiles.Add(user.StudentProfile);
+            }
+            else
+            {
+                user.StudentProfile.LeaderboardOptIn = request.LeaderboardOptIn.Value;
+            }
         }
 
         await _db.SaveChangesAsync(ct);
@@ -168,9 +202,10 @@ public class UsersController : ControllerBase
     // Returns the student's active (unused) parent linking code; generates a new one if
     // the previous code was already consumed by a parent registration.
     [HttpGet("me/linking-code")]
+    [Authorize(Roles = "student")]
     public async Task<ActionResult<LinkingCodeDto>> GetLinkingCode(CancellationToken ct)
     {
-        var studentId = StudentId;
+        var studentId = CurrentUserId;
 
         var code = await _db.ParentLinkingCodes
             .Where(c => c.StudentId == studentId && !c.IsUsed)
@@ -197,9 +232,10 @@ public class UsersController : ControllerBase
     // attempts, progress, points, badges, streaks) attributed to the anonymous GUID.
     // Idempotent: a repeat call on an already-anonymized account returns 204.
     [HttpDelete("me")]
+    [Authorize(Roles = "student")]
     public async Task<IActionResult> DeleteMe(CancellationToken ct)
     {
-        var studentId = StudentId;
+        var studentId = CurrentUserId;
 
         var user = await _db.Users.FindAsync(new object[] { studentId }, ct);
         if (user == null)

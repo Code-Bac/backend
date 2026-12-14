@@ -68,7 +68,7 @@ public class GamificationController : ControllerBase
 
         var entries = await _db.StudentProfiles
             .AsNoTracking()
-            .Where(p => p.LeaderboardOptIn)
+            .Where(p => p.LeaderboardOptIn && p.Student.IsActive)
             .OrderByDescending(p => p.TotalPoints)
             .ThenBy(p => p.CreatedAt)
             .Take(TopCount)
@@ -169,7 +169,7 @@ public class GamificationController : ControllerBase
             .Where(t => t.CreatedAt >= weekStartUtc)
             .GroupBy(t => t.StudentId)
             .Select(g => new { StudentId = g.Key, WeeklyPoints = g.Sum(t => t.Points) })
-            .Join(_db.StudentProfiles.Where(p => p.LeaderboardOptIn),
+            .Join(_db.StudentProfiles.Where(p => p.LeaderboardOptIn && p.Student.IsActive),
                 x => x.StudentId,
                 p => p.StudentId,
                 (x, p) => new

@@ -4151,10 +4151,12 @@
           },
           "totalPoints": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "nullable": true
           },
           "leaderboardOptIn": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true
           },
           "createdAt": {
             "type": "string",

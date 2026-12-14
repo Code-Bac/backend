@@ -1429,7 +1429,8 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.Property<bool>("LeaderboardOptIn")
                         .HasColumnType("boolean")
-                        .HasColumnName("leaderboard_opt_in");
+                        .HasColumnName("leaderboard_opt_in")
+                        .HasDefaultValueSql("TRUE");
 
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uuid")

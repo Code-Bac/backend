@@ -1,8 +1,9 @@
+using System.Text.Json.Serialization;
 using CodeBac.Domain.Enums;
 
 namespace CodeBac.Application.DTOs.Progress;
 
-/// <summary>Response of <c>GET /api/v1/users/me</c>.</summary>
+/// <summary>Response of <c>GET /api/v1/users/me</c> with role-aware student fields.</summary>
 public record UserProfileDto(
     Guid UserId,
     string FullName,
@@ -10,8 +11,8 @@ public record UserProfileDto(
     string Role,
     GenderType? Gender,
     bool EmailVerified,
-    int TotalPoints,
-    bool LeaderboardOptIn,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TotalPoints,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? LeaderboardOptIn,
     DateTime CreatedAt);
 
 /// <summary>Body of <c>PUT /api/v1/users/profile</c>. Null fields are left unchanged.</summary>
