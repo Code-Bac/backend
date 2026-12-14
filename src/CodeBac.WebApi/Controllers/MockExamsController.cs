@@ -56,7 +56,8 @@ public class MockExamsController : ControllerBase
 
         var exams = await _db.MockExams
             .AsNoTracking()
-            .Where(e => !e.IsDeleted && (subjectId == null || e.SubjectId == subjectId))
+            .WhereActive()
+            .Where(e => subjectId == null || e.SubjectId == subjectId)
             .OrderBy(e => e.CreatedAt)
             .Select(e => new
             {
@@ -66,7 +67,10 @@ public class MockExamsController : ControllerBase
                 e.Title,
                 e.DurationMinutes,
                 e.MaxAttempts,
-                QuestionCount = e.Questions.Count,
+                QuestionCount = e.Questions.Count(mq => !mq.Question.IsDeleted
+                                                        && !mq.Question.Lesson.IsDeleted
+                                                        && !mq.Question.Lesson.Unit.IsDeleted
+                                                        && !mq.Question.Lesson.Unit.Subject.IsDeleted),
                 AttemptsUsed = e.Attempts.Count(a => a.SubmittedAt != null),
                 BestScore = e.Attempts
                     .Where(a => a.SubmittedAt != null)
@@ -103,7 +107,8 @@ public class MockExamsController : ControllerBase
 
         var exam = await _db.MockExams
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == id && !e.IsDeleted, ct);
+            .WhereActive()
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
 
         if (exam is null)
         {
@@ -171,6 +176,7 @@ public class MockExamsController : ControllerBase
 
             var questions = await _db.MockExamQuestions
                 .AsNoTracking()
+                .WhereActive()
                 .Where(q => q.ExamId == id)
                 .OrderBy(q => q.OrderIndex)
                 .Select(q => q.QuestionId)
@@ -245,7 +251,12 @@ public class MockExamsController : ControllerBase
 
         var exam = await _db.MockExams
             .AsNoTracking()
-            .FirstAsync(e => e.Id == id, ct);
+            .WhereActive()
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
+        if (exam is null)
+        {
+            throw new NotFoundException("Mock exam", id);
+        }
 
         var now = UtcNow;
         var expiresAt = attempt.StartedAt.AddMinutes(exam.DurationMinutes + GraceMinutes);
@@ -317,7 +328,8 @@ public class MockExamsController : ControllerBase
 
         var exam = await _db.MockExams
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == id && !e.IsDeleted, ct);
+            .WhereActive()
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
 
         if (exam is null)
         {

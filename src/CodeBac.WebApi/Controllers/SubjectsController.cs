@@ -55,7 +55,8 @@ public class SubjectsController : ControllerBase
                                     p.Status == ProgressStatus.Completed &&
                                     p.Lesson.Unit.SubjectId == s.Id &&
                                     !p.Lesson.IsDeleted &&
-                                    !p.Lesson.Unit.IsDeleted)
+                                    !p.Lesson.Unit.IsDeleted &&
+                                    !p.Lesson.Unit.Subject.IsDeleted)
                     : 0
             })
             .ToListAsync(ct);
@@ -94,7 +95,8 @@ public class SubjectsController : ControllerBase
 
         var units = await _db.Units
             .AsNoTracking()
-            .Where(u => u.SubjectId == id && !u.IsDeleted)
+            .WhereActive()
+            .Where(u => u.SubjectId == id)
             .OrderBy(u => u.OrderIndex)
             .Select(u => new UnitDto(
                 u.Id,

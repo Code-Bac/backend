@@ -285,7 +285,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### A2b · Soft delete
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `deleted_at` and `deleted_by` to soft-deletable tables. Enforce with global query filters or explicit `!IsDeleted` filters; admin restore must still see deleted rows.
 
@@ -1916,7 +1916,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **G1** — CI workflow
 - [ ] **H5** — Demo database hygiene *(code, isolation tests, and reset docs complete; pending manual Neon password rotation)*
 - [x] **A2a** — Spec columns and indexes
-- [ ] **A2b** — Soft delete
+- [x] **A2b** — Soft delete
 - [ ] **A2c** — Resource and revision column alignment
 - [ ] **A3** — RFC 7807 error contract
 - [ ] **A4** — Auth contract and missing flows

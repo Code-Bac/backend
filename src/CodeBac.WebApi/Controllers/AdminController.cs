@@ -177,7 +177,8 @@ public class AdminController : ControllerBase
 
         var lesson = await _db.Lessons
             .AsNoTracking()
-            .FirstOrDefaultAsync(l => l.Id == request.LessonId && !l.IsDeleted, ct);
+            .WhereActive()
+            .FirstOrDefaultAsync(l => l.Id == request.LessonId, ct);
 
         if (lesson == null)
         {

@@ -47,8 +47,9 @@ public class ExercisesController : ControllerBase
 
         var exercise = await _db.Exercises
             .AsNoTracking()
+            .WhereActive()
             .Include(e => e.TestCases.Where(tc => !tc.IsHidden))
-            .FirstOrDefaultAsync(e => e.Id == id && !e.IsDeleted, ct);
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
 
         if (exercise == null)
         {
@@ -91,7 +92,8 @@ public class ExercisesController : ControllerBase
 
         var exercise = await _db.Exercises
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == id && !e.IsDeleted, ct);
+            .WhereActive()
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
 
         if (exercise == null)
         {
@@ -130,7 +132,8 @@ public class ExercisesController : ControllerBase
 
         var exercise = await _db.Exercises
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.Id == id && !e.IsDeleted, ct);
+            .WhereActive()
+            .FirstOrDefaultAsync(e => e.Id == id, ct);
 
         if (exercise == null)
         {
@@ -193,7 +196,8 @@ public class ExercisesController : ControllerBase
 
         var exerciseExists = await _db.Exercises
             .AsNoTracking()
-            .AnyAsync(e => e.Id == id && !e.IsDeleted, ct);
+            .WhereActive()
+            .AnyAsync(e => e.Id == id, ct);
 
         if (!exerciseExists)
         {
@@ -490,7 +494,7 @@ public class ExercisesController : ControllerBase
                 {
                     var totalExercises = await _db.Exercises.CountAsync(e => e.LessonId == exercise.LessonId && !e.IsDeleted, ct);
                     var solvedCount = await _db.ExerciseSubmissions
-                        .Where(s => s.StudentId == studentId && s.Exercise.LessonId == exercise.LessonId && s.IsCorrect)
+                        .Where(s => s.StudentId == studentId && s.Exercise.LessonId == exercise.LessonId && !s.Exercise.IsDeleted && s.IsCorrect)
                         .Select(s => s.ExerciseId)
                         .Distinct()
                         .CountAsync(ct);

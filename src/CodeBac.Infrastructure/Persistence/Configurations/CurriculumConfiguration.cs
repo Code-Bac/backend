@@ -14,9 +14,8 @@ public class SubjectConfiguration : IEntityTypeConfiguration<Subject>
         e.Property(x => x.TitleAr).HasColumnName("title_ar").IsRequired();
         e.Property(x => x.TitleEn).HasColumnName("title_en").IsRequired();
         e.Property(x => x.Description).HasColumnName("description");
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 
@@ -32,11 +31,10 @@ public class UnitConfiguration : IEntityTypeConfiguration<Unit>
         e.Property(x => x.TitleEn).HasColumnName("title_en").IsRequired();
         e.Property(x => x.Description).HasColumnName("description");
         e.Property(x => x.OrderIndex).HasColumnName("order_index");
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Subject).WithMany(x => x.Units)
             .HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 
@@ -54,14 +52,13 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         e.Property(x => x.TextbookReference).HasColumnName("textbook_reference").HasMaxLength(200);
         e.Property(x => x.EstimatedDuration).HasColumnName("estimated_duration");
         e.Property(x => x.OrderIndex).HasColumnName("order_index");
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         e.HasIndex(x => new { x.UnitId, x.OrderIndex })
             .HasDatabaseName("IX_LESSONS_unit_id_order_index");
         e.HasOne(x => x.Unit).WithMany(x => x.Lessons)
             .HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 
@@ -76,11 +73,10 @@ public class LearningResourceConfiguration : IEntityTypeConfiguration<LearningRe
         e.Property(x => x.ResourceType).HasColumnName("resource_type").IsRequired();
         e.Property(x => x.Url).HasColumnName("url").IsRequired();
         e.Property(x => x.Caption).HasColumnName("caption");
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Lesson).WithMany(x => x.Resources)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 
@@ -97,9 +93,8 @@ public class GlossaryTermConfiguration : IEntityTypeConfiguration<GlossaryTerm>
         e.Property(x => x.DefinitionEn).HasColumnName("definition_en").IsRequired();
         e.Property(x => x.TermArNormalized).HasColumnName("term_ar_normalized").IsRequired();
         e.Property(x => x.DefinitionArNormalized).HasColumnName("definition_ar_normalized").IsRequired();
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
 
         e.HasIndex(x => x.TermArNormalized)
             .HasDatabaseName("IX_GLOSSARY_TERMS_term_ar_trgm")
@@ -148,10 +143,9 @@ public class SummaryConfiguration : IEntityTypeConfiguration<Summary>
         e.Property(x => x.LessonId).HasColumnName("lesson_id");
         e.Property(x => x.Scope).HasColumnName("scope").HasConversion<string>();
         e.Property(x => x.Content).HasColumnName("content").IsRequired();
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Lesson).WithMany(x => x.Summaries)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }

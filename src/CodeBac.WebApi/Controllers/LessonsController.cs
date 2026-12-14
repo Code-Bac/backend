@@ -38,10 +38,11 @@ public class LessonsController : ControllerBase
     {
         var lesson = await _db.Lessons
             .AsNoTracking()
-            .Where(l => l.Id == id && !l.IsDeleted)
+            .WhereActive()
+            .Where(l => l.Id == id)
             .Include(l => l.Resources.Where(r => !r.IsDeleted))
             .Include(l => l.Summaries.Where(s => !s.IsDeleted))
-            .Include(l => l.GlossaryTerms)
+            .Include(l => l.GlossaryTerms.Where(gt => !gt.Term.IsDeleted))
                 .ThenInclude(gt => gt.Term)
             .FirstOrDefaultAsync(ct);
 
@@ -105,7 +106,7 @@ public class LessonsController : ControllerBase
             .ToList();
 
         var glossaryDto = lesson.GlossaryTerms
-            .Where(gt => !gt.Term.IsDeleted)
+            .Where(gt => gt.Term is { IsDeleted: false })
             .Select(gt => new GlossaryTermDto(
                 gt.Term.Id,
                 gt.Term.TermAr,
@@ -140,7 +141,8 @@ public class LessonsController : ControllerBase
     {
         var lessonExists = await _db.Lessons
             .AsNoTracking()
-            .AnyAsync(l => l.Id == id && !l.IsDeleted, ct);
+            .WhereActive()
+            .AnyAsync(l => l.Id == id, ct);
 
         if (!lessonExists)
         {

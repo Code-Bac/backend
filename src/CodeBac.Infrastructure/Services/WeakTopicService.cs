@@ -36,7 +36,13 @@ public class WeakTopicService : IWeakTopicService
             .Where(a => a.Attempt.StudentId == studentId
                         && a.Attempt.Status == QuizAttemptStatus.Submitted
                         && !a.Attempt.Quiz.IsDeleted
-                        && !a.Question.IsDeleted)
+                        && !a.Attempt.Quiz.Lesson.IsDeleted
+                        && !a.Attempt.Quiz.Lesson.Unit.IsDeleted
+                        && !a.Attempt.Quiz.Lesson.Unit.Subject.IsDeleted
+                        && !a.Question.IsDeleted
+                        && !a.Question.Lesson.IsDeleted
+                        && !a.Question.Lesson.Unit.IsDeleted
+                        && !a.Question.Lesson.Unit.Subject.IsDeleted)
             .Select(a => new AnswerRow(
                 a.IsCorrect,
                 a.Question.LessonId,

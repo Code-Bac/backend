@@ -49,6 +49,7 @@ public class QuizzesController : ControllerBase
     {
         var quiz = await _db.Quizzes
             .AsNoTracking()
+            .WhereActive()
             .Where(q => q.Id == id)
             .Select(q => new QuizDto(
                 q.Id,
@@ -56,7 +57,10 @@ public class QuizzesController : ControllerBase
                 q.Title,
                 q.MaxAttempts,
                 q.ScorePolicy,
-                q.QuizQuestions.Count))
+                q.QuizQuestions.Count(qq => !qq.Question.IsDeleted
+                                            && !qq.Question.Lesson.IsDeleted
+                                            && !qq.Question.Lesson.Unit.IsDeleted
+                                            && !qq.Question.Lesson.Unit.Subject.IsDeleted)))
             .FirstOrDefaultAsync(ct);
 
         if (quiz is null)
@@ -80,6 +84,7 @@ public class QuizzesController : ControllerBase
 
         var quiz = await _db.Quizzes
             .AsNoTracking()
+            .WhereActive()
             .FirstOrDefaultAsync(q => q.Id == id, ct);
 
         if (quiz is null)
@@ -171,7 +176,8 @@ public class QuizzesController : ControllerBase
 
             var pool = await _db.Questions
                 .AsNoTracking()
-                .Where(q => q.LessonId == quiz.LessonId && !q.IsDeleted)
+                .WhereActive()
+                .Where(q => q.LessonId == quiz.LessonId)
                 .Select(q => q.Id)
                 .ToListAsync(ct);
 
@@ -255,6 +261,17 @@ public class QuizzesController : ControllerBase
         if (studentId == Guid.Empty)
         {
             throw new ForbiddenException("Invalid student identity.");
+        }
+
+        // Check quiz visibility before inspecting attempt so deleted quizzes are never exposed.
+        var quizExists = await _db.Quizzes
+            .AsNoTracking()
+            .WhereActive()
+            .AnyAsync(q => q.Id == id, ct);
+
+        if (!quizExists)
+        {
+            throw new NotFoundException("Quiz", id);
         }
 
         // Ownership mismatch is reported as 404 so attempts are not enumerable.
@@ -341,6 +358,7 @@ public class QuizzesController : ControllerBase
 
         var quiz = await _db.Quizzes
             .AsNoTracking()
+            .WhereActive()
             .FirstOrDefaultAsync(q => q.Id == id, ct);
 
         if (quiz is null)
@@ -570,6 +588,7 @@ public class QuizzesController : ControllerBase
 
         var curated = await _db.QuizQuestions
             .AsNoTracking()
+            .WhereActive()
             .Where(q => q.QuizId == quizId)
             .OrderBy(q => q.OrderIndex)
             .Select(q => q.QuestionId)

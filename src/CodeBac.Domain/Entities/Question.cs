@@ -2,7 +2,7 @@ using CodeBac.Domain.Common;
 
 namespace CodeBac.Domain.Entities;
 
-public class Question : BaseEntity, ISoftDeletable
+public class Question : SoftDeletableEntity
 {
     public Guid LessonId { get; set; }
     public string QuestionText { get; set; } = string.Empty;
@@ -10,7 +10,6 @@ public class Question : BaseEntity, ISoftDeletable
     public string Difficulty { get; set; } = string.Empty;
     public string? Explanation { get; set; }
     public string? TextbookReference { get; set; }
-    public bool IsDeleted { get; set; }
 
     // Navigation
     public Lesson Lesson { get; set; } = null!;

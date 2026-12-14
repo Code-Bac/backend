@@ -17,13 +17,12 @@ public class QuestionConfiguration : IEntityTypeConfiguration<Question>
         e.Property(x => x.Difficulty).HasColumnName("difficulty").IsRequired();
         e.Property(x => x.Explanation).HasColumnName("explanation");
         e.Property(x => x.TextbookReference).HasColumnName("textbook_reference").HasMaxLength(200);
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasIndex(x => x.LessonId)
             .HasDatabaseName("IX_QUESTIONS_lesson_id");
         e.HasOne(x => x.Lesson).WithMany(x => x.Questions)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 
@@ -54,11 +53,10 @@ public class QuizConfiguration : IEntityTypeConfiguration<Quiz>
         e.Property(x => x.Title).HasColumnName("title").IsRequired();
         e.Property(x => x.MaxAttempts).HasColumnName("max_attempts");
         e.Property(x => x.ScorePolicy).HasColumnName("score_policy");
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Lesson).WithMany()
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 
@@ -136,11 +134,10 @@ public class MockExamConfiguration : IEntityTypeConfiguration<MockExam>
         e.Property(x => x.DurationMinutes).HasColumnName("duration_minutes");
         e.Property(x => x.MaxAttempts).HasColumnName("max_attempts");
         e.Property(x => x.ScorePolicy).HasColumnName("score_policy");
-        e.Property(x => x.IsDeleted).HasColumnName("is_deleted");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Subject).WithMany()
             .HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
-        e.HasQueryFilter(x => !x.IsDeleted);
+        e.ConfigureSoftDelete();
     }
 }
 

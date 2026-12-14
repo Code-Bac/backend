@@ -97,7 +97,8 @@ public class CommunityController : ControllerBase
         if (request.LessonId.HasValue)
         {
             var lessonExists = await _db.Lessons
-                .AnyAsync(l => l.Id == request.LessonId.Value && !l.IsDeleted, ct);
+                .WhereActive()
+                .AnyAsync(l => l.Id == request.LessonId.Value, ct);
             if (!lessonExists)
             {
                 throw new NotFoundException("Lesson", request.LessonId.Value);

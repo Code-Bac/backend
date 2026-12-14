@@ -131,6 +131,7 @@ public class ParentController : ControllerBase
         // the SRS asks for overall quiz scores).
         var quizScores = await _db.QuizAttempts
             .AsNoTracking()
+            .WhereActive()
             .Where(a => a.StudentId == studentId && a.SubmittedAt != null && a.MaxScore > 0)
             .Select(a => a.Score * 100m / a.MaxScore)
             .ToListAsync(ct);

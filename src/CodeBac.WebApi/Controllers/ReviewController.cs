@@ -227,7 +227,7 @@ public class ReviewController : ControllerBase
         {
             case "lesson":
             {
-                var lesson = await _db.Lessons.FirstOrDefaultAsync(l => l.Id == entityId && !l.IsDeleted, ct)
+                var lesson = await _db.Lessons.WhereActive().FirstOrDefaultAsync(l => l.Id == entityId, ct)
                              ?? throw new NotFoundException("Lesson", entityId);
                 if (fields.TryGetValue("titleAr", out var v)) lesson.TitleAr = v.GetString() ?? lesson.TitleAr;
                 if (fields.TryGetValue("titleEn", out var v2)) lesson.TitleEn = v2.GetString() ?? lesson.TitleEn;
@@ -237,7 +237,7 @@ public class ReviewController : ControllerBase
             }
             case "exercise":
             {
-                var exercise = await _db.Exercises.FirstOrDefaultAsync(e => e.Id == entityId && !e.IsDeleted, ct)
+                var exercise = await _db.Exercises.WhereActive().FirstOrDefaultAsync(e => e.Id == entityId, ct)
                                ?? throw new NotFoundException("Exercise", entityId);
                 if (fields.TryGetValue("title", out var v)) exercise.Title = v.GetString() ?? exercise.Title;
                 if (fields.TryGetValue("description", out var v2)) exercise.Description = v2.GetString() ?? exercise.Description;
@@ -247,7 +247,7 @@ public class ReviewController : ControllerBase
             }
             case "question":
             {
-                var question = await _db.Questions.FirstOrDefaultAsync(q => q.Id == entityId && !q.IsDeleted, ct)
+                var question = await _db.Questions.WhereActive().FirstOrDefaultAsync(q => q.Id == entityId, ct)
                                ?? throw new NotFoundException("Question", entityId);
                 if (fields.TryGetValue("questionText", out var v)) question.QuestionText = v.GetString() ?? question.QuestionText;
                 if (fields.TryGetValue("explanation", out var v2)) question.Explanation = v2.GetString();
