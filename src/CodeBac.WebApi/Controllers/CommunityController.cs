@@ -19,8 +19,6 @@ namespace CodeBac.WebApi.Controllers;
 [Authorize]
 public class CommunityController : ControllerBase
 {
-    private const int MaxListTake = 100;
-
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
 
@@ -34,14 +32,15 @@ public class CommunityController : ControllerBase
         ? throw new ForbiddenException("Invalid student identity.")
         : _currentUser.UserId;
 
-    // GET /api/v1/community/posts?lessonId=&take=50
+    // GET /api/v1/community/posts?lessonId=&page=1&pageSize=20
     [HttpGet("posts")]
-    public async Task<ActionResult<IReadOnlyList<PostSummaryDto>>> GetPosts(
+    public async Task<ActionResult<PagedResult<PostSummaryDto>>> GetPosts(
         [FromQuery] Guid? lessonId = null,
-        [FromQuery] int take = 50,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
         CancellationToken ct = default)
     {
-        take = Math.Clamp(take, 1, MaxListTake);
+        PagedResult.Validate(page, pageSize);
 
         var query = _db.CommunityPosts.AsNoTracking();
         if (lessonId.HasValue)
@@ -52,7 +51,6 @@ public class CommunityController : ControllerBase
         var posts = await query
             .OrderByDescending(p => p.CreatedAt)
             .ThenByDescending(p => p.Id)
-            .Take(take)
             .Select(p => new PostSummaryDto(
                 p.Id,
                 p.Title,
@@ -66,7 +64,7 @@ public class CommunityController : ControllerBase
                     .Select(a => (Guid?)a.Id)
                     .FirstOrDefault(),
                 p.CreatedAt))
-            .ToListAsync(ct);
+            .ToPagedResultAsync(page, pageSize, ct);
 
         return Ok(posts);
     }

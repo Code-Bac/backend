@@ -1,22 +1,39 @@
+using CodeBac.Application.Common;
+using Serilog.Context;
+
 namespace CodeBac.WebApi.Middleware;
 
 public class CorrelationIdMiddleware
 {
-    private const string HeaderName = "X-Correlation-Id";
+    private const string HeaderName = CorrelationContext.HeaderName;
     private readonly RequestDelegate _next;
 
     public CorrelationIdMiddleware(RequestDelegate next) => _next = next;
 
     public async Task InvokeAsync(HttpContext context)
     {
-        var raw = context.Request.Headers.TryGetValue(HeaderName, out var headerValue)
-            ? headerValue.FirstOrDefault()
-            : null;
-        var correlationId = ProblemDetailsWriter.SanitizeCorrelationId(raw);
+        var correlationId = ProblemDetailsWriter.EnsureCorrelationId(context);
+        context.TraceIdentifier = correlationId;
 
-        context.Items[HeaderName] = correlationId;
-        context.Response.Headers[HeaderName] = correlationId;
+        context.Response.OnStarting(() =>
+        {
+            if (!context.Response.Headers.ContainsKey(HeaderName))
+            {
+                context.Response.Headers[HeaderName] = correlationId;
+            }
+            return Task.CompletedTask;
+        });
 
-        await _next(context);
+        var previous = CorrelationContext.Current;
+        CorrelationContext.Current = correlationId;
+        using var logScope = LogContext.PushProperty("CorrelationId", correlationId);
+        try
+        {
+            await _next(context);
+        }
+        finally
+        {
+            CorrelationContext.Current = previous;
+        }
     }
 }

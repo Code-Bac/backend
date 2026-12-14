@@ -22,6 +22,8 @@ internal static class ProblemDetailsWriter
     {
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         options.Converters.Add(new JsonStringEnumConverter());
+        options.Converters.Add(new UtcDateTimeJsonConverter());
+        options.Converters.Add(new UtcDateTimeOffsetJsonConverter());
         return options;
     }
 

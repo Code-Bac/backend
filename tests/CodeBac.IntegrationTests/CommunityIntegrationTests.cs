@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Community;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
@@ -121,10 +122,10 @@ public class CommunityIntegrationTests : IClassFixture<TestWebApplicationFactory
         var response = await client.GetAsync($"/api/v1/community/posts?lessonId={lesson.Id}");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var posts = await response.Content.ReadFromJsonAsync<List<PostSummaryDto>>(TestJson.Options);
-        posts.Should().NotBeNull();
+        var paged = await response.Content.ReadFromJsonAsync<PagedResult<PostSummaryDto>>(TestJson.Options);
+        paged.Should().NotBeNull();
 
-        var ours = posts!.Where(p => p.Id == older.Id || p.Id == newer.Id).ToList();
+        var ours = paged!.Items.Where(p => p.Id == older.Id || p.Id == newer.Id).ToList();
         ours.Should().HaveCount(2);
         ours[0].Id.Should().Be(newer.Id, "newest posts come first");
         ours[1].Id.Should().Be(older.Id);
@@ -150,14 +151,14 @@ public class CommunityIntegrationTests : IClassFixture<TestWebApplicationFactory
         var response = await client.GetAsync($"/api/v1/community/posts?lessonId={lessonA.Id}");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var posts = await response.Content.ReadFromJsonAsync<List<PostSummaryDto>>(TestJson.Options);
+        var paged = await response.Content.ReadFromJsonAsync<PagedResult<PostSummaryDto>>(TestJson.Options);
 
-        posts.Should().Contain(p => p.Id == postA.Id);
-        posts.Should().NotContain(p => p.Id == postB.Id);
+        paged!.Items.Should().Contain(p => p.Id == postA.Id);
+        paged.Items.Should().NotContain(p => p.Id == postB.Id);
     }
 
     [Fact]
-    public async Task Posts_ListClampsTakeToValidRange()
+    public async Task Posts_ListRejectsInvalidPaginationAndAboveCapPageSize()
     {
         await using var db = GetDbContext();
         var authorId = await CreateUserAsync(db);
@@ -165,15 +166,18 @@ public class CommunityIntegrationTests : IClassFixture<TestWebApplicationFactory
 
         var client = _factory.CreateAuthenticatedClient(Guid.NewGuid());
 
-        var zero = await client.GetAsync("/api/v1/community/posts?take=0");
-        zero.StatusCode.Should().Be(HttpStatusCode.OK);
-        var zeroPosts = await zero.Content.ReadFromJsonAsync<List<PostSummaryDto>>(TestJson.Options);
-        zeroPosts!.Should().HaveCount(1, "take=0 is clamped up to 1");
+        var zero = await client.GetAsync("/api/v1/community/posts?page=1&pageSize=0");
+        zero.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await zero.Content.ReadAsStringAsync()).Should().Contain(ErrorCodes.ValidationError);
 
-        var huge = await client.GetAsync("/api/v1/community/posts?take=1000");
-        huge.StatusCode.Should().Be(HttpStatusCode.OK);
-        var hugePosts = await huge.Content.ReadFromJsonAsync<List<PostSummaryDto>>(TestJson.Options);
-        hugePosts!.Count.Should().BeLessThanOrEqualTo(100, "take=1000 is clamped down to 100");
+        var huge = await client.GetAsync("/api/v1/community/posts?page=1&pageSize=101");
+        huge.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await huge.Content.ReadAsStringAsync()).Should().Contain(ErrorCodes.ValidationError);
+
+        var atCap = await client.GetAsync("/api/v1/community/posts?page=1&pageSize=100");
+        atCap.StatusCode.Should().Be(HttpStatusCode.OK);
+        var paged = await atCap.Content.ReadFromJsonAsync<PagedResult<PostSummaryDto>>(TestJson.Options);
+        paged!.PageSize.Should().Be(100);
     }
 
     // ── Creating posts ─────────────────────────────────────────────────
@@ -272,9 +276,9 @@ public class CommunityIntegrationTests : IClassFixture<TestWebApplicationFactory
         created.IsBestAnswer.Should().BeFalse();
         created.AuthorName.Should().NotBeNullOrWhiteSpace();
 
-        var board = await client.GetFromJsonAsync<List<PostSummaryDto>>(
+        var board = await client.GetFromJsonAsync<PagedResult<PostSummaryDto>>(
             $"/api/v1/community/posts?lessonId={post.LessonId}", TestJson.Options);
-        board!.Single(p => p.Id == post.Id).AnswerCount.Should().Be(1);
+        board!.Items.Single(p => p.Id == post.Id).AnswerCount.Should().Be(1);
     }
 
     [Fact]
@@ -321,9 +325,9 @@ public class CommunityIntegrationTests : IClassFixture<TestWebApplicationFactory
         flags[first.Id].Should().BeFalse("only one answer can be best");
         flags[second.Id].Should().BeTrue();
 
-        var board = await client.GetFromJsonAsync<List<PostSummaryDto>>(
+        var board = await client.GetFromJsonAsync<PagedResult<PostSummaryDto>>(
             $"/api/v1/community/posts?lessonId={post.LessonId}", TestJson.Options);
-        board!.Single(p => p.Id == post.Id).BestAnswerId.Should().Be(second.Id);
+        board!.Items.Single(p => p.Id == post.Id).BestAnswerId.Should().Be(second.Id);
     }
 
     [Fact]

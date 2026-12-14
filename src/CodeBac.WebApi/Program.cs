@@ -1,6 +1,9 @@
+using System.Text.Json;
 using CodeBac.Application;
+using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.BackgroundJobs;
+using CodeBac.Infrastructure.Http;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.Infrastructure.Persistence.Seeders;
@@ -23,6 +26,7 @@ builder.Configuration
 // ── Serilog ────────────────────────────────────────────────────────
 builder.Host.UseSerilog((ctx, lc) => lc
     .ReadFrom.Configuration(ctx.Configuration)
+    .Enrich.FromLogContext()
     .WriteTo.Console());
 
 // ── Database ───────────────────────────────────────────────────────
@@ -61,6 +65,7 @@ builder.Services.AddRateLimitingPolicies();
 // ── Application Layer ──────────────────────────────────────────────
 builder.Services.AddApplication();
 builder.Services.AddAssessmentOptions(builder.Configuration);
+builder.Services.AddRunnerOptions(builder.Configuration);
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
@@ -70,6 +75,7 @@ builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IWeakTopicService, WeakTopicService>();
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
+builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
 builder.Services.AddSingleton<IAiFeedbackQueue, AiFeedbackQueue>();
 builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
 {
@@ -86,7 +92,8 @@ builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
         client.DefaultRequestHeaders.Add("X-Internal-Key", runnerKey);
     }
     client.Timeout = TimeSpan.FromSeconds(8); // 8.0s transport deadline
-});
+})
+.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 
 builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
 {
@@ -96,7 +103,8 @@ builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
         client.BaseAddress = new Uri(baseUrl);
     }
     client.Timeout = TimeSpan.FromSeconds(10);
-});
+})
+.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
 
 // ── Background Workers (Sprint 3) ──────────────────────────────────
 builder.Services.AddHostedService<SubmissionOrphanRecoveryWorker>();
@@ -106,7 +114,10 @@ builder.Services.AddHostedService<MockExamExpirationWorker>();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
+        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeJsonConverter());
+        options.JsonSerializerOptions.Converters.Add(new UtcDateTimeOffsetJsonConverter());
     })
     .ConfigureApiBehaviorOptions(options =>
     {
@@ -144,8 +155,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-// CORS must run before authentication/authorization so preflight (OPTIONS) requests
-// are answered with the policy headers instead of a 401.
+// Correlation ID must wrap Serilog request logging, CORS preflight, and downstream middleware
+// so every response and log line carries X-Correlation-Id.
+app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseSerilogRequestLogging();
 app.UseCors("VercelPolicy");
 app.UseCodeBacMiddleware();

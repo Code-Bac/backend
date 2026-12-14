@@ -32,11 +32,16 @@ public class ProgressController : ControllerBase
         ? throw new ForbiddenException("Invalid student identity.")
         : _currentUser.UserId;
 
-    // GET /api/v1/progress/weak-topics
+    // GET /api/v1/progress/weak-topics?page=1&pageSize=20
     [HttpGet("weak-topics")]
-    public async Task<ActionResult<IReadOnlyList<WeakTopicDto>>> GetWeakTopics(CancellationToken ct)
+    public async Task<ActionResult<PagedResult<WeakTopicDto>>> GetWeakTopics(
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
+        CancellationToken ct = default)
     {
-        return Ok(await _weakTopics.GetWeakTopicsAsync(StudentId, ct));
+        PagedResult.Validate(page, pageSize);
+        var topics = await _weakTopics.GetWeakTopicsAsync(StudentId, ct);
+        return Ok(PagedResult.Paginate(topics, page, pageSize));
     }
 
     // GET /api/v1/progress/summary

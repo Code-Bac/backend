@@ -27,21 +27,11 @@ public class GlossaryController : ControllerBase
     [HttpGet]
     public async Task<ActionResult<PagedResult<GlossaryTermDto>>> GetGlossaryTerms(
         [FromQuery] string? search = null,
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
         CancellationToken ct = default)
     {
-        // Strict pagination validation per ADR-009
-        if (page < 1 || pageSize < 1)
-        {
-            throw new AppException(
-                "Page and PageSize must be greater than or equal to 1.",
-                "VALIDATION_FAILED",
-                400);
-        }
-
-        // Clamp maximum page size to 50
-        pageSize = Math.Min(pageSize, 50);
+        PagedResult.Validate(page, pageSize);
 
         var query = _db.GlossaryTerms
             .AsNoTracking()
@@ -59,12 +49,9 @@ public class GlossaryController : ControllerBase
                 EF.Functions.ILike(t.DefinitionEn, $"%{rawSearch}%"));
         }
 
-        var totalCount = await query.CountAsync(ct);
-
-        var items = await query
+        var result = await query
             .OrderBy(t => t.TermEn)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .ThenBy(t => t.Id)
             .Select(t => new GlossaryTermDto(
                 t.Id,
                 t.TermAr,
@@ -72,15 +59,7 @@ public class GlossaryController : ControllerBase
                 t.DefinitionAr,
                 t.DefinitionEn
             ))
-            .ToListAsync(ct);
-
-        var result = new PagedResult<GlossaryTermDto>
-        {
-            Items = items,
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        };
+            .ToPagedResultAsync(page, pageSize, ct);
 
         return Ok(result);
     }

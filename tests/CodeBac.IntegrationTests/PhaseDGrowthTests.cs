@@ -408,9 +408,10 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>, IDisp
         var response = await client.GetAsync("/api/v1/gamification/points");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var ledger = await response.Content.ReadFromJsonAsync<List<PointTransactionDto>>(TestJson.Options);
-        ledger.Should().NotBeNull();
-        ledger!.Should().HaveCount(2);
+        var paged = await response.Content.ReadFromJsonAsync<PagedResult<PointTransactionDto>>(TestJson.Options);
+        paged.Should().NotBeNull();
+        var ledger = paged!.Items;
+        ledger.Should().HaveCount(2);
         ledger.Select(p => p.Id).Should().BeEquivalentTo([older.Id, newer.Id]);
         ledger[0].Id.Should().Be(newer.Id, "newest transactions come first");
         ledger.Should().NotContain(p => p.Points == 999, "another student's ledger must not leak");

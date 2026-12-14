@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.DTOs.Progress;
 using CodeBac.Domain.Entities;
@@ -164,9 +165,10 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
         var response = await client.GetAsync("/api/v1/progress/weak-topics");
         response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var topics = await response.Content.ReadFromJsonAsync<List<WeakTopicDto>>(TestJson.Options);
+        var paged = await response.Content.ReadFromJsonAsync<PagedResult<WeakTopicDto>>(TestJson.Options);
+        var topics = paged!.Items;
         topics.Should().ContainSingle(t => t.LessonId == weakLesson.Id);
-        topics!.Single(t => t.LessonId == weakLesson.Id).ErrorRate.Should().Be(0.60m);
+        topics.Single(t => t.LessonId == weakLesson.Id).ErrorRate.Should().Be(0.60m);
         topics.Should().NotContain(t => t.LessonId == strongLesson.Id);
         topics.Single().UnitId.Should().NotBe(Guid.Empty);
     }
@@ -184,8 +186,8 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
         var client = _factory.CreateAuthenticatedClient(studentId);
         var response = await client.GetAsync("/api/v1/progress/weak-topics");
 
-        var topics = await response.Content.ReadFromJsonAsync<List<WeakTopicDto>>(TestJson.Options);
-        topics.Should().BeEmpty("sample size of 3 is below the configured minimum of 5");
+        var paged = await response.Content.ReadFromJsonAsync<PagedResult<WeakTopicDto>>(TestJson.Options);
+        paged!.Items.Should().BeEmpty("sample size of 3 is below the configured minimum of 5");
     }
 
     [Fact]
@@ -202,8 +204,8 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
         var client = _factory.CreateAuthenticatedClient(studentId);
         var response = await client.GetAsync("/api/v1/progress/weak-topics");
 
-        var topics = await response.Content.ReadFromJsonAsync<List<WeakTopicDto>>(TestJson.Options);
-        topics.Should().BeEmpty("another student's poor performance must not leak into this student's weak topics");
+        var paged = await response.Content.ReadFromJsonAsync<PagedResult<WeakTopicDto>>(TestJson.Options);
+        paged!.Items.Should().BeEmpty("another student's poor performance must not leak into this student's weak topics");
     }
 
     // ── Progress summary ───────────────────────────────────────────────

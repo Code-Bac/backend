@@ -52,20 +52,15 @@ public class AdminController : ControllerBase
     // GET /api/v1/admin/users?page=1&pageSize=20&search=...
     [HttpGet("users")]
     public async Task<ActionResult<PagedResult<AdminUserDto>>> GetUsers(
-        [FromQuery] int page = 1,
-        [FromQuery] int pageSize = 20,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
         [FromQuery] string? search = null,
         CancellationToken ct = default)
     {
-        if (page < 1 || pageSize < 1)
-        {
-            throw new AppException("Page and PageSize must be greater than or equal to 1.", "VALIDATION_FAILED", 400);
-        }
-        pageSize = Math.Min(pageSize, 50);
+        PagedResult.Validate(page, pageSize);
 
         var query = _db.Users
             .AsNoTracking()
-            .Include(u => u.StudentProfile)
             .AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -74,12 +69,9 @@ public class AdminController : ControllerBase
             query = query.Where(u => u.FullName.Contains(term) || u.Email.Contains(term));
         }
 
-        var totalCount = await query.CountAsync(ct);
-
-        var users = await query
+        var result = await query
             .OrderBy(u => u.CreatedAt)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
+            .ThenBy(u => u.Id)
             .Select(u => new AdminUserDto(
                 u.Id,
                 u.FullName,
@@ -89,15 +81,9 @@ public class AdminController : ControllerBase
                 u.IsActive,
                 u.StudentProfile != null ? u.StudentProfile.TotalPoints : 0,
                 u.CreatedAt))
-            .ToListAsync(ct);
+            .ToPagedResultAsync(page, pageSize, ct);
 
-        return Ok(new PagedResult<AdminUserDto>
-        {
-            Items = users,
-            Page = page,
-            PageSize = pageSize,
-            TotalCount = totalCount
-        });
+        return Ok(result);
     }
 
     // PATCH /api/v1/admin/users/{id}/status

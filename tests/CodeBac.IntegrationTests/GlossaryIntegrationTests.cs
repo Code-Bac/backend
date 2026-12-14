@@ -40,20 +40,21 @@ public class GlossaryIntegrationTests : IClassFixture<TestWebApplicationFactory>
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var content = await response.Content.ReadAsStringAsync();
-        content.Should().Contain("VALIDATION_FAILED");
+        content.Should().Contain(ErrorCodes.ValidationError);
     }
 
     [Fact]
-    public async Task GetGlossary_WithPageSizeGreaterThan50_ClampsTo50()
+    public async Task GetGlossary_WithPageSizeAt100_Succeeds_AndAboveCapReturns400()
     {
-        // Act
-        var response = await _client.GetAsync("/api/v1/glossary?page=1&pageSize=100");
-
-        // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
-        var result = await response.Content.ReadFromJsonAsync<PagedResult<GlossaryTermDto>>();
+        var okResponse = await _client.GetAsync("/api/v1/glossary?page=1&pageSize=100");
+        okResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await okResponse.Content.ReadFromJsonAsync<PagedResult<GlossaryTermDto>>();
         result.Should().NotBeNull();
-        result!.PageSize.Should().Be(50);
+        result!.PageSize.Should().Be(100);
+
+        var overCapResponse = await _client.GetAsync("/api/v1/glossary?page=1&pageSize=101");
+        overCapResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await overCapResponse.Content.ReadAsStringAsync()).Should().Contain(ErrorCodes.ValidationError);
     }
 
     [Fact]

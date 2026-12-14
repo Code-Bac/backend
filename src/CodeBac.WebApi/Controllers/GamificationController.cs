@@ -92,25 +92,25 @@ public class GamificationController : ControllerBase
                 .ToList()));
     }
 
-    // GET /api/v1/gamification/points?take=50
+    // GET /api/v1/gamification/points?page=1&pageSize=20
     // Points ledger history for the current student, newest first.
     [HttpGet("points")]
     [Authorize(Roles = "student")]
-    public async Task<ActionResult<IReadOnlyList<PointTransactionDto>>> GetPoints(
-        [FromQuery] int take = 50,
+    public async Task<ActionResult<PagedResult<PointTransactionDto>>> GetPoints(
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
         CancellationToken ct = default)
     {
+        PagedResult.Validate(page, pageSize);
         var studentId = StudentId;
-        take = Math.Clamp(take, 1, 200);
 
         var points = await _db.PointsTransactions
             .AsNoTracking()
             .Where(t => t.StudentId == studentId)
             .OrderByDescending(t => t.CreatedAt)
             .ThenByDescending(t => t.Id)
-            .Take(take)
             .Select(t => new PointTransactionDto(t.Id, t.Points, t.Reason, t.CreatedAt))
-            .ToListAsync(ct);
+            .ToPagedResultAsync(page, pageSize, ct);
 
         return Ok(points);
     }
