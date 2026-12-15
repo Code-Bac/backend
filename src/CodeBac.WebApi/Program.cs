@@ -68,6 +68,7 @@ builder.Services.AddAssessmentOptions(builder.Configuration);
 builder.Services.AddRunnerOptions(builder.Configuration);
 builder.Services.AddIdempotencyOptions(builder.Configuration);
 builder.Services.AddAiServiceOptions(builder.Configuration);
+builder.Services.AddParentLinkingOptions(builder.Configuration);
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
@@ -79,6 +80,7 @@ builder.Services.AddScoped<IWeakTopicService, WeakTopicService>();
 builder.Services.AddScoped<IPointsService, PointsService>();
 builder.Services.AddScoped<ILessonCompletionService, LessonCompletionService>();
 builder.Services.AddScoped<IHintService, HintService>();
+builder.Services.AddScoped<IParentLinkingService, ParentLinkingService>();
 builder.Services.AddSingleton<IIdempotencyService, IdempotencyService>();
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();

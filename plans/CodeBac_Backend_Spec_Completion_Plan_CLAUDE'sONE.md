@@ -625,7 +625,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B7 · Parent linking rules
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Enforce the parent-linking rules from §9.9.
 
@@ -1931,7 +1931,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B4** — AI review trigger only on correct submission
 - [x] **B5** — Progressive hints: AI, authored fallback, maximum 2
 - [x] **B6** — Attempt expiry consistency
-- [ ] **B7** — Parent linking rules
+- [x] **B7** — Parent linking rules
 - [ ] **B8** — Leaderboard default: participate, opt out
 - [ ] **B9** — Points invariants audit
 - [ ] **C1** — Submission history

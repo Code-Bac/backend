@@ -1017,9 +1017,17 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
                     b.Property<bool>("IsUsed")
                         .HasColumnType("boolean")
                         .HasColumnName("is_used");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
 
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uuid")
@@ -1034,7 +1042,10 @@ namespace CodeBac.Infrastructure.Migrations
                     b.HasIndex("Code")
                         .IsUnique();
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PARENT_LINKING_CODES_active")
+                        .HasFilter("is_used = false AND revoked_at IS NULL");
 
                     b.ToTable("PARENT_LINKING_CODES", (string)null);
                 });

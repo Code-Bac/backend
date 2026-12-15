@@ -6,6 +6,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,7 @@ public class AuthController : ControllerBase
     private readonly TokenService _tokenService;
     private readonly CodeBacDbContext _db;
     private readonly IEmailSender _emailSender;
+    private readonly IParentLinkingService _parentLinking;
     private readonly ILogger<AuthController> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly ICurrentUserService? _currentUser;
@@ -33,6 +35,7 @@ public class AuthController : ControllerBase
         TokenService tokenService,
         CodeBacDbContext db,
         IEmailSender emailSender,
+        IParentLinkingService parentLinking,
         ILogger<AuthController> logger,
         TimeProvider? timeProvider = null,
         ICurrentUserService? currentUser = null)
@@ -42,6 +45,7 @@ public class AuthController : ControllerBase
         _tokenService = tokenService;
         _db = db;
         _emailSender = emailSender;
+        _parentLinking = parentLinking;
         _logger = logger;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _currentUser = currentUser;
@@ -86,11 +90,7 @@ public class AuthController : ControllerBase
             var profile = new StudentProfile { StudentId = appUser.Id };
             _db.StudentProfiles.Add(profile);
 
-            var linkingCode = new ParentLinkingCode
-            {
-                StudentId = appUser.Id,
-                Code = GenerateLinkingCode()
-            };
+            var linkingCode = _parentLinking.CreateInitialCode(appUser.Id, _timeProvider.GetUtcNow().UtcDateTime);
             _db.ParentLinkingCodes.Add(linkingCode);
 
             await _db.SaveChangesAsync(ct);
@@ -108,6 +108,7 @@ public class AuthController : ControllerBase
     }
 
     // POST /api/v1/auth/register/parent
+    [ServiceFilter(typeof(ParentLinkingRateLimitFilter))]
     [HttpPost("register/parent")]
     public async Task<IActionResult> RegisterParent([FromBody] ParentRegisterDto dto, CancellationToken ct)
     {
@@ -116,22 +117,10 @@ public class AuthController : ControllerBase
         await using var tx = await _db.Database.BeginTransactionAsync(ct);
         try
         {
-            // Atomic claim: the conditional UPDATE ... WHERE NOT is_used guarantees exactly
-            // one concurrent registration can consume a code (a naive SELECT-then-set would
-            // let both pass and turn the loser into an ugly 500 from the unique constraint).
-            var claimed = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                UPDATE ""PARENT_LINKING_CODES""
-                SET is_used = true, used_at = {DateTime.UtcNow}
-                WHERE code = {dto.LinkingCode} AND is_used = false;", ct);
-
-            if (claimed == 0)
-                throw new AppException(
-                    "Invalid or already-used linking code.",
-                    ErrorCodes.InvalidLinkingCode,
-                    StatusCodes.Status400BadRequest);
-
-            var linkingRecord = await _db.ParentLinkingCodes
-                .SingleAsync(x => x.Code == dto.LinkingCode, ct);
+            var studentId = await _parentLinking.ClaimCodeForNewParentAsync(
+                dto.LinkingCode,
+                _timeProvider.GetUtcNow().UtcDateTime,
+                ct);
 
             var appUser = new AppUser
             {
@@ -161,7 +150,7 @@ public class AuthController : ControllerBase
             var relationship = new ParentStudentRelationship
             {
                 ParentId = appUser.Id,
-                StudentId = linkingRecord.StudentId
+                StudentId = studentId
             };
             _db.ParentStudentRelationships.Add(relationship);
 
@@ -608,13 +597,5 @@ public class AuthController : ControllerBase
             utcNow,
             TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time"));
         return DateOnly.FromDateTime(cairoNow);
-    }
-
-    private static string GenerateLinkingCode()
-    {
-        var bytes = new byte[6];
-        using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(bytes);
-        return Convert.ToBase64String(bytes)[..8].ToUpperInvariant().Replace("+", "A").Replace("/", "B");
     }
 }

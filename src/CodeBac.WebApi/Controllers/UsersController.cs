@@ -19,6 +19,7 @@ public class UsersController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
     private readonly IWeakTopicService _weakTopics;
+    private readonly IParentLinkingService _parentLinking;
     private readonly ICurrentUserService _currentUser;
     private readonly TimeProvider _timeProvider;
     private readonly UserManager<AppUser> _userManager;
@@ -26,12 +27,14 @@ public class UsersController : ControllerBase
     public UsersController(
         CodeBacDbContext db,
         IWeakTopicService weakTopics,
+        IParentLinkingService parentLinking,
         ICurrentUserService currentUser,
         TimeProvider timeProvider,
         UserManager<AppUser> userManager)
     {
         _db = db;
         _weakTopics = weakTopics;
+        _parentLinking = parentLinking;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
         _userManager = userManager;
@@ -199,31 +202,31 @@ public class UsersController : ControllerBase
     }
 
     // GET /api/v1/users/me/linking-code
-    // Returns the student's active (unused) parent linking code; generates a new one if
-    // the previous code was already consumed by a parent registration.
+    // Returns the student's active (unused, unrevoked) parent linking code; generates a new one
+    // with no expiry when none exists.
     [HttpGet("me/linking-code")]
     [Authorize(Roles = "student")]
     public async Task<ActionResult<LinkingCodeDto>> GetLinkingCode(CancellationToken ct)
     {
-        var studentId = CurrentUserId;
+        var code = await _parentLinking.GetOrCreateActiveCodeAsync(
+            CurrentUserId,
+            _timeProvider.GetUtcNow().UtcDateTime,
+            ct);
 
-        var code = await _db.ParentLinkingCodes
-            .Where(c => c.StudentId == studentId && !c.IsUsed)
-            .OrderByDescending(c => c.CreatedAt)
-            .FirstOrDefaultAsync(ct);
+        return Ok(code);
+    }
 
-        if (code == null)
-        {
-            code = new ParentLinkingCode
-            {
-                StudentId = studentId,
-                Code = GenerateLinkingCode()
-            };
-            _db.ParentLinkingCodes.Add(code);
-            await _db.SaveChangesAsync(ct);
-        }
+    // POST /api/v1/users/me/linking-code/regenerate
+    [HttpPost("me/linking-code/regenerate")]
+    [Authorize(Roles = "student")]
+    public async Task<ActionResult<LinkingCodeDto>> RegenerateLinkingCode(CancellationToken ct)
+    {
+        var code = await _parentLinking.RegenerateCodeAsync(
+            CurrentUserId,
+            _timeProvider.GetUtcNow().UtcDateTime,
+            ct);
 
-        return Ok(new LinkingCodeDto(code.Code, code.CreatedAt, code.IsUsed));
+        return Ok(code);
     }
 
     // DELETE /api/v1/users/me
@@ -319,14 +322,5 @@ public class UsersController : ControllerBase
         });
 
         return NoContent();
-    }
-
-    // Mirrors AuthController.GenerateLinkingCode: 8 alphanumeric chars from 48 bits of CSPRNG.
-    private static string GenerateLinkingCode()
-    {
-        var bytes = new byte[6];
-        using var rng = System.Security.Cryptography.RandomNumberGenerator.Create();
-        rng.GetBytes(bytes);
-        return Convert.ToBase64String(bytes)[..8].ToUpperInvariant().Replace("+", "A").Replace("/", "B");
     }
 }

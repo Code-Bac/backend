@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -6,6 +7,7 @@ using CodeBac.Application.Options;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.WebApi.Middleware;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -120,6 +122,19 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddParentLinkingOptions(this IServiceCollection services, IConfiguration config)
+    {
+        services.AddOptions<ParentLinkingOptions>()
+            .Bind(config.GetSection(ParentLinkingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
+        services.AddSingleton<ParentLinkingRateLimiter>();
+        services.AddScoped<ParentLinkingRateLimitFilter>();
+
+        return services;
+    }
+
     public static IServiceCollection AddSwaggerServices(this IServiceCollection services)
     {
         services.AddEndpointsApiExplorer();
@@ -154,8 +169,10 @@ public static class ServiceCollectionExtensions
             options.OnRejected = static (context, ct) =>
             {
                 var retryAfterSeconds = context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
-                    ? (int)retryAfter.TotalSeconds
+                    ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
                     : 60;
+
+                context.HttpContext.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
 
                 return new ValueTask(ProblemDetailsWriter.WriteAsync(
                     context.HttpContext,

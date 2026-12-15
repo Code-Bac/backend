@@ -62,6 +62,12 @@ public class ParentLinkingCodeConfiguration : IEntityTypeConfiguration<ParentLin
         e.Property(x => x.IsUsed).HasColumnName("is_used");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.Property(x => x.UsedAt).HasColumnName("used_at");
+        e.Property(x => x.RevokedAt).HasColumnName("revoked_at");
+        e.Property(x => x.ExpiresAt).HasColumnName("expires_at");
+        e.HasIndex(x => x.StudentId)
+            .IsUnique()
+            .HasFilter("is_used = false AND revoked_at IS NULL")
+            .HasDatabaseName("UX_PARENT_LINKING_CODES_active");
         e.HasOne(x => x.Student).WithMany()
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
     }

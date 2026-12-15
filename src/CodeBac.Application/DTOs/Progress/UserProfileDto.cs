@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using CodeBac.Domain.Enums;
 
@@ -21,5 +22,21 @@ public record UpdateProfileRequest(
     GenderType? Gender,
     bool? LeaderboardOptIn);
 
-/// <summary>Response of <c>GET /api/v1/users/me/linking-code</c>.</summary>
-public record LinkingCodeDto(string Code, DateTime CreatedAt, bool IsUsed);
+/// <summary>Response of <c>GET /api/v1/users/me/linking-code</c> and regeneration.</summary>
+public record LinkingCodeDto(
+    string Code,
+    DateTime CreatedAt,
+    bool IsUsed,
+    DateTime? RevokedAt = null,
+    DateTime? ExpiresAt = null);
+
+/// <summary>Body of <c>POST /api/v1/parent/link</c>.</summary>
+public record LinkStudentRequest([Required] string LinkingCode);
+
+/// <summary>A linked student shown in the parent portal.</summary>
+public record ParentStudentDto(
+    Guid StudentId,
+    string FullName,
+    int TotalPoints,
+    int CurrentStreak,
+    DateTime LinkedAt);

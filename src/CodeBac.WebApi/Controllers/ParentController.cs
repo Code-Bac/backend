@@ -3,19 +3,12 @@ using CodeBac.Application.DTOs.Progress;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
-
-/// <summary>A linked student shown in the parent portal.</summary>
-public record ParentStudentDto(
-    Guid StudentId,
-    string FullName,
-    int TotalPoints,
-    int CurrentStreak,
-    DateTime LinkedAt);
 
 /// <summary>Read-only progress summary of one linked student.</summary>
 public record ParentStudentProgressDto(
@@ -38,16 +31,44 @@ public class ParentController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
     private readonly IWeakTopicService _weakTopics;
+    private readonly IParentLinkingService _parentLinking;
     private readonly ICurrentUserService _currentUser;
+    private readonly TimeProvider _timeProvider;
 
     public ParentController(
         CodeBacDbContext db,
         IWeakTopicService weakTopics,
-        ICurrentUserService currentUser)
+        IParentLinkingService parentLinking,
+        ICurrentUserService currentUser,
+        TimeProvider timeProvider)
     {
         _db = db;
         _weakTopics = weakTopics;
+        _parentLinking = parentLinking;
         _currentUser = currentUser;
+        _timeProvider = timeProvider;
+    }
+
+    // POST /api/v1/parent/link
+    [ServiceFilter(typeof(ParentLinkingRateLimitFilter))]
+    [HttpPost("link")]
+    public async Task<ActionResult<ParentStudentDto>> LinkStudent(
+        [FromBody] LinkStudentRequest request,
+        CancellationToken ct)
+    {
+        var parentId = _currentUser.UserId;
+        if (parentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid parent identity.");
+        }
+
+        var linkedStudent = await _parentLinking.LinkExistingParentAsync(
+            parentId,
+            request.LinkingCode,
+            _timeProvider.GetUtcNow().UtcDateTime,
+            ct);
+
+        return Ok(linkedStudent);
     }
 
     // GET /api/v1/parent/students
