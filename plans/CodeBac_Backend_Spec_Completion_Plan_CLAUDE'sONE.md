@@ -773,7 +773,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C6 · Save quiz answers
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `PUT /quizzes/{id}/attempts/{attemptId}/answers` to save answers while an attempt is in progress.
 
@@ -1939,7 +1939,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C3** — Lesson summary
 - [x] **C4** — Glossary detail and search
 - [x] **C5** — Quiz list and quota
-- [ ] **C6** — Save quiz answers
+- [x] **C6** — Save quiz answers
 - [ ] **C7** — Mock exam detail
 - [ ] **D1** — Recommendation pipeline (backend calculations only)
 - [ ] **D2** — Tutor contract depth

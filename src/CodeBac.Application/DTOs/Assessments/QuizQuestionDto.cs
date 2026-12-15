@@ -9,4 +9,5 @@ public record QuizQuestionDto(
     string Text,
     string Difficulty,
     int OrderIndex,
-    IReadOnlyList<AnswerOptionDto> Options);
+    IReadOnlyList<AnswerOptionDto> Options,
+    Guid? SelectedOptionId = null);

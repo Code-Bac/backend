@@ -475,6 +475,7 @@ public class QuizzesController : ControllerBase
             .Select(a => new
             {
                 a.QuestionId,
+                a.SelectedOptionId,
                 Text = a.Question.QuestionText,
                 a.Question.Difficulty,
                 Options = a.Question.Options
@@ -490,7 +491,8 @@ public class QuizzesController : ControllerBase
                 a.Text,
                 NormalizeDifficulty(a.Difficulty),
                 index,
-                a.Options.OrderBy(_ => Random.Shared.Next()).ToList()))
+                a.Options.OrderBy(_ => Random.Shared.Next()).ToList(),
+                a.SelectedOptionId))
             .ToList();
 
         var remainingSeconds = (int)Math.Max(0, Math.Floor((expiresAt - now).TotalSeconds));
@@ -505,6 +507,161 @@ public class QuizzesController : ControllerBase
             expiresAt,
             remainingSeconds,
             questions));
+    }
+
+    // PUT /api/v1/quizzes/{id}/attempts/{attemptId}/answers
+    [HttpPut("{id:guid}/attempts/{attemptId:guid}/answers")]
+    [Authorize(Roles = "student")]
+    public async Task<ActionResult<SaveAnswersResponseDto>> SaveAnswers(
+        Guid id,
+        Guid attemptId,
+        [FromBody] SaveAnswersRequest request,
+        CancellationToken ct)
+    {
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"quiz-save-answers:{studentId}:{id}:{attemptId}",
+            requestPayload: request,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => ExecuteSaveAnswersAsync(id, attemptId, studentId, request, token),
+            ct);
+    }
+
+    private async Task<SaveAnswersResponseDto> ExecuteSaveAnswersAsync(
+        Guid id,
+        Guid attemptId,
+        Guid studentId,
+        SaveAnswersRequest request,
+        CancellationToken ct)
+    {
+        var submittedByQuestion = new Dictionary<Guid, Guid?>();
+        foreach (var answer in request.Answers ?? [])
+        {
+            if (answer is null)
+            {
+                throw new AppException(
+                    "Answer items cannot be null.",
+                    ErrorCodes.ValidationError,
+                    400);
+            }
+
+            if (!submittedByQuestion.TryAdd(answer.QuestionId, answer.SelectedOptionId))
+            {
+                throw new AppException(
+                    $"Duplicate answer for question '{answer.QuestionId}'.",
+                    ErrorCodes.DuplicateAnswer,
+                    400);
+            }
+        }
+
+        var quizExists = await _db.Quizzes
+            .AsNoTracking()
+            .WhereActive()
+            .AnyAsync(q => q.Id == id, ct);
+
+        if (!quizExists)
+        {
+            throw new NotFoundException("Quiz", id);
+        }
+
+        var now = UtcNow;
+        var durationMinutes = _options.Quiz.DurationMinutes;
+        var graceMinutes = _options.Quiz.GracePeriodMinutes;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('quiz:' || {studentId} || ':' || {id}));", ct);
+
+        // Ownership mismatch is reported as 404 so attempts are not enumerable.
+        var attempt = await _db.QuizAttempts
+            .FirstOrDefaultAsync(
+                a => a.Id == attemptId && a.QuizId == id && a.StudentId == studentId,
+                ct);
+
+        if (attempt is null)
+        {
+            throw new NotFoundException("Quiz attempt", attemptId);
+        }
+
+        if (attempt.Status == QuizAttemptStatus.Submitted)
+        {
+            throw new ConflictException(
+                "This attempt has already been submitted.",
+                ErrorCodes.AttemptAlreadySubmitted,
+                new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
+        }
+
+        var expiresAt = attempt.GetExpiresAt(durationMinutes, graceMinutes);
+        if (attempt.Status == QuizAttemptStatus.Expired || attempt.IsExpiredAt(now, durationMinutes, graceMinutes))
+        {
+            if (attempt.Status != QuizAttemptStatus.Expired)
+            {
+                attempt.MarkExpired(now);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+
+                _logger.LogInformation(
+                    "Quiz attempt {AttemptId} expired during answer save at {ExpiresAt}.",
+                    attempt.Id, expiresAt);
+            }
+
+            throw new ConflictException(
+                "The attempt has expired and was submitted automatically.",
+                ErrorCodes.AttemptExpired,
+                new Dictionary<string, object?>
+                {
+                    ["attemptId"] = attempt.Id,
+                    ["expiredAt"] = expiresAt
+                });
+        }
+
+        var allocated = await _db.QuizAnswers
+            .Include(a => a.Question)
+                .ThenInclude(q => q.Options)
+            .Where(a => a.AttemptId == attemptId)
+            .ToListAsync(ct);
+
+        var allocatedByQuestion = allocated.ToDictionary(a => a.QuestionId);
+
+        foreach (var (questionId, selectedOptionId) in submittedByQuestion)
+        {
+            if (!allocatedByQuestion.TryGetValue(questionId, out var row))
+            {
+                throw new AppException(
+                    $"Question '{questionId}' is not part of this attempt.",
+                    ErrorCodes.QuestionNotInAttempt,
+                    400);
+            }
+
+            if (selectedOptionId.HasValue &&
+                row.Question.Options.All(o => o.Id != selectedOptionId.Value))
+            {
+                throw new AppException(
+                    $"Selected option does not belong to question '{questionId}'.",
+                    ErrorCodes.InvalidOption,
+                    400);
+            }
+
+            row.SelectedOptionId = selectedOptionId;
+        }
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        var answeredCount = allocated.Count(a => a.SelectedOptionId.HasValue);
+
+        return new SaveAnswersResponseDto(
+            attempt.Id,
+            submittedByQuestion.Count,
+            answeredCount,
+            allocated.Count,
+            now);
     }
 
     // POST /api/v1/quizzes/{id}/attempts/{attemptId}/submit
