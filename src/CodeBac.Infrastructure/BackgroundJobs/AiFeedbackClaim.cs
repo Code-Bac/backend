@@ -32,7 +32,7 @@ public static class AiFeedbackClaim
                 WITH candidate AS (
                     SELECT submission_id FROM ""EXERCISE_SUBMISSIONS""
                     WHERE (ai_feedback = 'PENDING' OR (ai_feedback = 'PROCESSING' AND ai_lease_until < NOW()))
-                      AND status = 'Completed' AND ai_retry_count < 3
+                      AND status = 'Completed' AND is_correct = TRUE AND ai_retry_count < 3
                     ORDER BY submitted_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
                 )
                 UPDATE ""EXERCISE_SUBMISSIONS"" s

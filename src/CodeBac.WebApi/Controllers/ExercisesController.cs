@@ -519,10 +519,10 @@ public class ExercisesController : ControllerBase
             sub.LeaseHeartbeatAt = null;
             exerciseState = Exercise.DeriveState(assignedAttempt.Value, priorHasCorrect || sub.IsCorrect);
 
-            if (finalStatus == SubmissionStatus.Completed)
+            var shouldRequestAiReview = sub.ShouldRequestAiReview();
+            if (shouldRequestAiReview)
             {
-                sub.AiFeedback = "PENDING";
-                _aiFeedbackQueue.Enqueue(submissionId);
+                sub.AiFeedback = ExerciseSubmission.AiFeedbackPending;
             }
 
             await _db.SaveChangesAsync(ct);
@@ -540,6 +540,12 @@ public class ExercisesController : ControllerBase
             await _lessonCompletion.SyncAfterExerciseSubmissionAsync(studentId, id, now, ct);
 
             await tx.CommitAsync(ct);
+
+            if (shouldRequestAiReview)
+            {
+                // Enqueue only after commit so the worker can immediately claim the row.
+                _aiFeedbackQueue.Enqueue(submissionId);
+            }
         }
 
         remainingAttempts = Math.Max(0, Exercise.MaxAttempts - (assignedAttempt ?? 0));

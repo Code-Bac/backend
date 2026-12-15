@@ -5,6 +5,11 @@ namespace CodeBac.Domain.Entities;
 
 public class ExerciseSubmission : BaseEntity
 {
+    public const string AiFeedbackPending = "PENDING";
+    public const string AiFeedbackProcessing = "PROCESSING";
+    public const string AiFeedbackUnavailable = "FEEDBACK_UNAVAILABLE";
+    public const int MaxAiRetries = 3;
+
     public Guid StudentId { get; set; }
     public Guid ExerciseId { get; set; }
     public string SubmittedCode { get; set; } = string.Empty;
@@ -23,4 +28,7 @@ public class ExerciseSubmission : BaseEntity
     // Navigation
     public User Student { get; set; } = null!;
     public Exercise Exercise { get; set; } = null!;
+
+    public bool ShouldRequestAiReview() =>
+        Status == SubmissionStatus.Completed && IsCorrect;
 }

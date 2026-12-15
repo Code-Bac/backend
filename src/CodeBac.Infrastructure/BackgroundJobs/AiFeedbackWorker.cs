@@ -1,5 +1,6 @@
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
+using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,7 +39,7 @@ public class AiFeedbackWorker : BackgroundService
         {
             await foreach (var submissionId in _queue.ReadAllAsync(ct))
             {
-                await ProcessPendingJobAsync(ct);
+                await ProcessNextJobAsync(ct);
             }
         }
         catch (OperationCanceledException) { }
@@ -50,7 +51,7 @@ public class AiFeedbackWorker : BackgroundService
         {
             try
             {
-                await ProcessPendingJobAsync(ct);
+                await ProcessNextJobAsync(ct);
                 await Task.Delay(TimeSpan.FromSeconds(15), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -65,7 +66,11 @@ public class AiFeedbackWorker : BackgroundService
         }
     }
 
-    private async Task ProcessPendingJobAsync(CancellationToken ct)
+    /// <summary>
+    /// Claims and processes a single pending AI feedback job if one is available.
+    /// Returns <c>true</c> if a job was claimed; otherwise <c>false</c>.
+    /// </summary>
+    public async Task<bool> ProcessNextJobAsync(CancellationToken ct = default)
     {
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
@@ -79,13 +84,13 @@ public class AiFeedbackWorker : BackgroundService
         var submissionId = await AiFeedbackClaim.ClaimNextAsync(
             db, workerToken, TimeSpan.FromSeconds(30), ct);
 
-        if (submissionId is null) return;
+        if (submissionId is null) return false;
 
         var submission = await db.ExerciseSubmissions
             .Include(s => s.Exercise)
             .FirstOrDefaultAsync(s => s.Id == submissionId, ct);
 
-        if (submission == null) return;
+        if (submission == null) return true;
 
         try
         {
@@ -108,20 +113,27 @@ public class AiFeedbackWorker : BackgroundService
                 _logger.LogWarning("AI lease expired for submission {SubmissionId}; feedback discarded.", submission.Id);
             }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to generate AI feedback for submission {SubmissionId}.", submission.Id);
 
-            if (submission.AiRetryCount >= 3)
-            {
-                await db.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE ""EXERCISE_SUBMISSIONS""
-                    SET ai_feedback = 'FEEDBACK_UNAVAILABLE',
-                        ai_lease_token = NULL,
-                        ai_lease_until = NULL
-                    WHERE submission_id = {submission.Id} AND ai_lease_token = {workerToken};", ct);
-            }
+            var nextState = submission.AiRetryCount >= ExerciseSubmission.MaxAiRetries
+                ? ExerciseSubmission.AiFeedbackUnavailable
+                : ExerciseSubmission.AiFeedbackPending;
+
+            await db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE ""EXERCISE_SUBMISSIONS""
+                SET ai_feedback = {nextState},
+                    ai_lease_token = NULL,
+                    ai_lease_until = NULL
+                WHERE submission_id = {submission.Id} AND ai_lease_token = {workerToken};", ct);
         }
+
+        return true;
     }
 }
 

@@ -565,7 +565,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B4 · AI review trigger only on correct submission
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Enqueue AI code review only when the submission is correct; keep `ai_feedback = PENDING` until the worker finishes; preserve worker idempotency and retry behaviour.
 
@@ -1928,7 +1928,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B1** — Exercise terminal states and `Attempted`
 - [x] **B2** — Lesson completion per §9.1
 - [x] **B3** — Quiz score policy and points
-- [ ] **B4** — AI review trigger only on correct submission
+- [x] **B4** — AI review trigger only on correct submission
 - [ ] **B5** — Progressive hints: AI, authored fallback, maximum 2
 - [ ] **B6** — Attempt expiry consistency
 - [ ] **B7** — Parent linking rules
