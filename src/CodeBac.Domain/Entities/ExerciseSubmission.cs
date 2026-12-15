@@ -32,11 +32,13 @@ public class ExerciseSubmission : BaseEntity
     public bool ShouldRequestAiReview() =>
         Status == SubmissionStatus.Completed && IsCorrect;
 
-    public string GetReviewState() => AiFeedback switch
+    public string GetReviewState() => GetReviewState(AiFeedback);
+
+    public static string GetReviewState(string? aiFeedback) => aiFeedback switch
     {
         AiFeedbackPending or AiFeedbackProcessing => "pending",
-        null or "" or AiFeedbackUnavailable => "unavailable",
-        _ when string.IsNullOrWhiteSpace(AiFeedback) => "unavailable",
+        AiFeedbackUnavailable => "unavailable",
+        _ when string.IsNullOrWhiteSpace(aiFeedback) => "unavailable",
         _ => "available"
     };
 }

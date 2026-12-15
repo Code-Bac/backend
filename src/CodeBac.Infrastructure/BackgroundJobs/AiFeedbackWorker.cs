@@ -98,7 +98,12 @@ public class AiFeedbackWorker : BackgroundService
             var review = await aiService.ReviewCodeAsync(
                 new CodeReviewRequestDto(exerciseDesc, "python", submission.SubmittedCode, []),
                 ct);
-            var feedback = review.Feedback;
+            var feedback = string.IsNullOrWhiteSpace(review.Feedback)
+                || review.Feedback is ExerciseSubmission.AiFeedbackPending
+                    or ExerciseSubmission.AiFeedbackProcessing
+                    or ExerciseSubmission.AiFeedbackUnavailable
+                ? ExerciseSubmission.AiFeedbackUnavailable
+                : review.Feedback;
 
             // 2. Commit conditionally (only if worker still owns the lease)
             var rowsAffected = await db.Database.ExecuteSqlInterpolatedAsync($@"

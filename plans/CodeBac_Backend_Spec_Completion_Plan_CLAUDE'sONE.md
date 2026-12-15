@@ -709,7 +709,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C2 · Submission review state
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /exercises/{id}/submissions/{submissionId}/review` returning `pending`, `available`, or `unavailable` with the AI feedback when it exists.
 
@@ -1935,7 +1935,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B8** — Leaderboard default: participate, opt out
 - [x] **B9** — Points invariants audit
 - [x] **C1** — Submission history
-- [ ] **C2** — Submission review state
+- [x] **C2** — Submission review state
 - [ ] **C3** — Lesson summary
 - [ ] **C4** — Glossary detail and search
 - [ ] **C5** — Quiz list and quota

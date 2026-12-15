@@ -216,6 +216,44 @@ public class ExercisesController : ControllerBase
             submission.SubmittedAt));
     }
 
+    // GET /api/v1/exercises/{id}/submissions/{submissionId}/review
+    [HttpGet("{id:guid}/submissions/{submissionId:guid}/review")]
+    public async Task<ActionResult<SubmissionReviewDto>> GetSubmissionReview(
+        Guid id,
+        Guid submissionId,
+        CancellationToken ct = default)
+    {
+        var studentId = RequireStudentId();
+
+        var exerciseExists = await _db.Exercises
+            .AsNoTracking()
+            .WhereActive()
+            .AnyAsync(e => e.Id == id, ct);
+
+        if (!exerciseExists)
+        {
+            throw new NotFoundException("Exercise", id);
+        }
+
+        var row = await _db.ExerciseSubmissions
+            .AsNoTracking()
+            .Where(s => s.Id == submissionId && s.ExerciseId == id && s.StudentId == studentId)
+            .Select(s => new { s.Id, s.ExerciseId, s.AiFeedback })
+            .FirstOrDefaultAsync(ct);
+
+        if (row is null)
+        {
+            throw new NotFoundException("Submission", submissionId);
+        }
+
+        var state = ExerciseSubmission.GetReviewState(row.AiFeedback);
+        return Ok(new SubmissionReviewDto(
+            row.Id,
+            row.ExerciseId,
+            state,
+            state == "available" ? row.AiFeedback : null));
+    }
+
     // POST /api/v1/exercises/{id}/hints
     [HttpPost("{id:guid}/hints")]
     public async Task<ActionResult<HintResponseDto>> RequestHint(Guid id, CancellationToken ct)
