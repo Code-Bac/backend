@@ -101,7 +101,83 @@ public class MockExamsController : ControllerBase
         return Ok(result);
     }
 
-    // POST /api/v1/mock-exams/{id}/start
+    // GET /api/v1/mock-exams/{id}
+    [HttpGet("{id:guid}")]
+    public async Task<ActionResult<MockExamDetailDto>> GetExam(Guid id, CancellationToken ct)
+    {
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        var exam = await _db.MockExams
+            .AsNoTracking()
+            .WhereActive()
+            .Where(e => e.Id == id)
+            .Select(e => new
+            {
+                e.Id,
+                e.SubjectId,
+                SubjectTitle = e.Subject.TitleEn,
+                e.Title,
+                e.DurationMinutes,
+                e.MaxAttempts,
+                e.ScorePolicy,
+                AttemptsUsed = e.Attempts.Count(a => a.StudentId == studentId && a.SubmittedAt != null),
+                BestScore = e.Attempts
+                    .Where(a => a.StudentId == studentId && a.SubmittedAt != null)
+                    .OrderByDescending(a => a.Score)
+                    .Select(a => (decimal?)a.Score)
+                    .FirstOrDefault(),
+                Questions = e.Questions
+                    .Where(mq => !mq.Question.IsDeleted
+                                 && !mq.Question.Lesson.IsDeleted
+                                 && !mq.Question.Lesson.Unit.IsDeleted
+                                 && !mq.Question.Lesson.Unit.Subject.IsDeleted)
+                    .OrderBy(mq => mq.OrderIndex)
+                    .ThenBy(mq => mq.QuestionId)
+                    .Select(mq => new
+                    {
+                        mq.QuestionId,
+                        mq.Question.QuestionText,
+                        mq.OrderIndex,
+                        Options = mq.Question.Options
+                            .OrderBy(o => o.Id)
+                            .Select(o => new AnswerOptionDto(o.Id, o.OptionText))
+                            .ToList()
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (exam is null)
+        {
+            throw new NotFoundException("Mock exam", id);
+        }
+
+        var questions = exam.Questions
+            .Select(q => new MockExamQuestionDto(q.QuestionId, q.QuestionText, q.OrderIndex, q.Options))
+            .ToList();
+
+        return Ok(new MockExamDetailDto(
+            exam.Id,
+            exam.SubjectId,
+            exam.SubjectTitle,
+            exam.Title,
+            exam.DurationMinutes,
+            exam.MaxAttempts,
+            exam.ScorePolicy,
+            questions.Count,
+            exam.AttemptsUsed,
+            Math.Max(0, exam.MaxAttempts - exam.AttemptsUsed),
+            exam.BestScore,
+            questions));
+    }
+
+    // POST /api/v1/mock-exams/{id}/attempts (canonical spec route)
+    // POST /api/v1/mock-exams/{id}/start (legacy alias)
+    [HttpPost("{id:guid}/attempts")]
     [HttpPost("{id:guid}/start")]
     public async Task<ActionResult<MockExamStartDto>> StartExam(Guid id, CancellationToken ct)
     {

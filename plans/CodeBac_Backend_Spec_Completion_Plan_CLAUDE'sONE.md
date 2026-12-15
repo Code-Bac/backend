@@ -789,7 +789,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C7 · Mock exam detail
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /mock-exams/{id}` returning exam detail and questions without answer keys. Add the spec route `POST /mock-exams/{id}/attempts` as an alias of the current `/start` route.
 
@@ -1940,7 +1940,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C4** — Glossary detail and search
 - [x] **C5** — Quiz list and quota
 - [x] **C6** — Save quiz answers
-- [ ] **C7** — Mock exam detail
+- [x] **C7** — Mock exam detail
 - [ ] **D1** — Recommendation pipeline (backend calculations only)
 - [ ] **D2** — Tutor contract depth
 - [ ] **C8** — Tutor history
