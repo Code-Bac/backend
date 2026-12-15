@@ -45,23 +45,6 @@ public class ExerciseTestCaseConfiguration : IEntityTypeConfiguration<ExerciseTe
     }
 }
 
-public class HintConfiguration : IEntityTypeConfiguration<Hint>
-{
-    public void Configure(EntityTypeBuilder<Hint> e)
-    {
-        e.ToTable("HINTS");
-        e.HasKey(x => x.Id);
-        e.Property(x => x.Id).HasColumnName("hint_id");
-        e.Property(x => x.ExerciseId).HasColumnName("exercise_id");
-        e.Property(x => x.HintNumber).HasColumnName("hint_number");
-        e.ToTable(t => t.HasCheckConstraint("CK_HINTS_hint_number", "hint_number IN (1, 2)"));
-        e.Property(x => x.Content).HasColumnName("content").IsRequired();
-        e.Property(x => x.CreatedAt).HasColumnName("created_at");
-        e.HasOne(x => x.Exercise).WithMany(x => x.Hints)
-            .HasForeignKey(x => x.ExerciseId).OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
 public class ExerciseSubmissionConfiguration : IEntityTypeConfiguration<ExerciseSubmission>
 {
     public void Configure(EntityTypeBuilder<ExerciseSubmission> e)

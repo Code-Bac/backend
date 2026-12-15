@@ -1466,6 +1466,61 @@ namespace CodeBac.Infrastructure.Migrations
                     b.ToTable("STUDENT_BADGES", (string)null);
                 });
 
+            modelBuilder.Entity("CodeBac.Domain.Entities.StudentHintConsumption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("consumption_id");
+
+                    b.Property<DateTime?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("consumed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("ExerciseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("exercise_id");
+
+                    b.Property<int>("HintNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("hint_number");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("student_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExerciseId");
+
+                    b.HasIndex("StudentId", "ExerciseId", "HintNumber")
+                        .IsUnique()
+                        .HasDatabaseName("UX_STUDENT_HINT_CONSUMPTIONS_active_slot")
+                        .HasFilter("status IN ('Pending', 'Consumed')");
+
+                    b.ToTable("STUDENT_HINT_CONSUMPTIONS", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_STUDENT_HINT_CONSUMPTIONS_hint_number", "hint_number IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_STUDENT_HINT_CONSUMPTIONS_status", "status IN ('Pending', 'Consumed', 'Refunded')");
+                        });
+                });
+
             modelBuilder.Entity("CodeBac.Domain.Entities.StudentProfile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2357,6 +2412,25 @@ namespace CodeBac.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Badge");
+
+                    b.Navigation("Student");
+                });
+
+            modelBuilder.Entity("CodeBac.Domain.Entities.StudentHintConsumption", b =>
+                {
+                    b.HasOne("CodeBac.Domain.Entities.Exercise", "Exercise")
+                        .WithMany()
+                        .HasForeignKey("ExerciseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CodeBac.Domain.Entities.User", "Student")
+                        .WithMany()
+                        .HasForeignKey("StudentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Exercise");
 
                     b.Navigation("Student");
                 });

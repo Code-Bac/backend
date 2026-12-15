@@ -581,7 +581,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B5 · Progressive hints: AI, authored fallback, maximum 2
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add the hint-consumption ledger and the two-step hint flow.
 
@@ -1929,7 +1929,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B2** — Lesson completion per §9.1
 - [x] **B3** — Quiz score policy and points
 - [x] **B4** — AI review trigger only on correct submission
-- [ ] **B5** — Progressive hints: AI, authored fallback, maximum 2
+- [x] **B5** — Progressive hints: AI, authored fallback, maximum 2
 - [ ] **B6** — Attempt expiry consistency
 - [ ] **B7** — Parent linking rules
 - [ ] **B8** — Leaderboard default: participate, opt out

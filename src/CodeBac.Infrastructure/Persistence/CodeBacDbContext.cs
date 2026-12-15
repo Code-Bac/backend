@@ -30,6 +30,7 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
     public DbSet<Exercise> Exercises => Set<Exercise>();
     public DbSet<ExerciseTestCase> ExerciseTestCases => Set<ExerciseTestCase>();
     public DbSet<Hint> Hints => Set<Hint>();
+    public DbSet<StudentHintConsumption> StudentHintConsumptions => Set<StudentHintConsumption>();
     public DbSet<ExerciseSubmission> ExerciseSubmissions => Set<ExerciseSubmission>();
 
     // Cluster 4

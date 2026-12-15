@@ -2684,6 +2684,9 @@
           "hintsRemaining": {
             "type": "integer",
             "format": "int32"
+          },
+          "isFallback": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

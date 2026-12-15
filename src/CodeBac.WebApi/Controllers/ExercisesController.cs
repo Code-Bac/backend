@@ -24,6 +24,7 @@ public class ExercisesController : ControllerBase
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IPointsService _points;
     private readonly ILessonCompletionService _lessonCompletion;
+    private readonly IHintService _hintService;
     private readonly IIdempotencyService _idempotency;
     private readonly ILogger<ExercisesController> _logger;
 
@@ -35,6 +36,7 @@ public class ExercisesController : ControllerBase
         IServiceScopeFactory scopeFactory,
         IPointsService points,
         ILessonCompletionService lessonCompletion,
+        IHintService hintService,
         IIdempotencyService idempotency,
         ILogger<ExercisesController> logger)
     {
@@ -45,6 +47,7 @@ public class ExercisesController : ControllerBase
         _scopeFactory = scopeFactory;
         _points = points;
         _lessonCompletion = lessonCompletion;
+        _hintService = hintService;
         _idempotency = idempotency;
         _logger = logger;
     }
@@ -74,9 +77,7 @@ public class ExercisesController : ControllerBase
         int remaining = Math.Max(0, Exercise.MaxAttempts - used);
         var state = Exercise.DeriveState(submissions);
 
-        int hintsUsed = await _db.AiInteractions
-            .AsNoTracking()
-            .CountAsync(i => i.StudentId == studentId && i.Prompt == HintRequestPrompt(id), ct);
+        int hintsUsed = await _hintService.GetHintsUsedCountAsync(studentId, id, ct);
 
         var visibleTestCases = exercise.TestCases
             .OrderBy(tc => tc.OrderIndex)
@@ -130,77 +131,25 @@ public class ExercisesController : ControllerBase
     }
 
     // POST /api/v1/exercises/{id}/hints
-    // Socratic hint allocator (Task BE-10): hint 1 on first request, hint 2 on the second,
-    // 409 afterwards. Consumption is logged in AI_INTERACTIONS and drives the counter.
     [HttpPost("{id:guid}/hints")]
     public async Task<ActionResult<HintResponseDto>> RequestHint(Guid id, CancellationToken ct)
     {
-        const int MaxHints = 2;
+        var studentId = RequireStudentId();
+        var idempotencyKey = this.ExtractIdempotencyKey();
 
-        var studentId = _currentUser.UserId;
-        if (studentId == Guid.Empty)
-        {
-            throw new ForbiddenException("Invalid student identity.");
-        }
-
-        var exercise = await _db.Exercises
-            .AsNoTracking()
-            .WhereActive()
-            .FirstOrDefaultAsync(e => e.Id == id, ct);
-
-        if (exercise == null)
-        {
-            throw new NotFoundException("Exercise", id);
-        }
-
-        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-
-        // Advisory lock keeps concurrent hint requests from both consuming hint slot N.
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('hint:' || {studentId} || ':' || {id}));", ct);
-
-        var consumed = await _db.AiInteractions
-            .CountAsync(i => i.StudentId == studentId && i.Prompt == HintRequestPrompt(id), ct);
-
-        if (consumed >= MaxHints)
-        {
-            throw new ConflictException(
-                $"Maximum {MaxHints} hints reached for this exercise.",
-                "HINT_LIMIT_REACHED",
-                new Dictionary<string, object?> { ["hintsUsed"] = consumed, ["maxHints"] = MaxHints });
-        }
-
-        var nextNumber = consumed + 1;
-        var hint = await _db.Hints
-            .AsNoTracking()
-            .FirstOrDefaultAsync(h => h.ExerciseId == id && h.HintNumber == nextNumber, ct);
-
-        if (hint == null)
-        {
-            throw new NotFoundException("Hint", $"{id}#{nextNumber}");
-        }
-
-        _db.AiInteractions.Add(new AiInteraction
-        {
-            StudentId = studentId,
-            LessonId = exercise.LessonId,
-            Prompt = HintRequestPrompt(id),
-            Response = hint.Content,
-            CreatedAt = DateTime.UtcNow
-        });
-
-        await _db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-
-        return Ok(new HintResponseDto(nextNumber, hint.Content, MaxHints - nextNumber));
+        return await this.ExecuteIdempotentAsync(
+            _idempotency,
+            scope: $"exercise-hint:{studentId}:{id}",
+            requestPayload: null,
+            successStatusCode: StatusCodes.Status200OK,
+            action: token => _hintService.RequestHintAsync(studentId, id, idempotencyKey, token),
+            ct);
     }
 
     private Guid RequireStudentId() =>
         _currentUser.UserId == Guid.Empty
             ? throw new ForbiddenException("Invalid student identity.")
             : _currentUser.UserId;
-
-    private static string HintRequestPrompt(Guid exerciseId) => $"HINT_REQUEST:{exerciseId}";
 
     [HttpPost("{id:guid}/submit")]
     public async Task<ActionResult<SubmissionResultDto>> SubmitExercise(Guid id, [FromBody] SubmitExerciseRequest request, CancellationToken ct)

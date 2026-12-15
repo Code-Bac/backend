@@ -451,7 +451,7 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
-    public async Task RequestHint_WhenNoHintsConfigured_Returns404()
+    public async Task RequestHint_WhenNoHintsConfigured_Returns503()
     {
         await using var db = GetDbContext();
         var studentId = await CreateStudentAsync(db, Guid.NewGuid());
@@ -472,7 +472,7 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
 
         var client = _factory.CreateAuthenticatedClient(studentId);
         var response = await client.PostAsync($"/api/v1/exercises/{exercise.Id}/hints", null);
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
     }
 
     // ── AI tutor proxy (Task BE-13) ────────────────────────────────────
