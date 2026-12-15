@@ -1291,6 +1291,14 @@
             }
           },
           {
+            "name": "lessonId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -1326,6 +1334,46 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GlossaryTermDtoPagedResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/glossary/{id}": {
+      "get": {
+        "tags": [
+          "Glossary"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTermDetailDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTermDetailDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GlossaryTermDetailDto"
                 }
               }
             }
@@ -2869,6 +2917,40 @@
             "format": "int32"
           },
           "revisionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "GlossaryTermDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "termAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "termEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "definitionAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "definitionEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "lessonIds": {
             "type": "array",
             "items": {
               "type": "string",

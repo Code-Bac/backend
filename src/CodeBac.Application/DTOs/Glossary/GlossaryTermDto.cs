@@ -8,3 +8,13 @@ public record GlossaryTermDto(
     string DefinitionEn
 );
 
+/// <summary>Response of <c>GET /api/v1/glossary/{id}</c>.</summary>
+public record GlossaryTermDetailDto(
+    Guid Id,
+    string TermAr,
+    string TermEn,
+    string DefinitionAr,
+    string DefinitionEn,
+    IReadOnlyList<Guid> LessonIds
+);
+

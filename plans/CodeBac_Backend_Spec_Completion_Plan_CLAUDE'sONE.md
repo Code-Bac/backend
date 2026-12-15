@@ -741,7 +741,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C4 · Glossary detail and search
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /glossary/{id}` and extend `GET /glossary` with `search` and `lessonId` filters, respecting soft delete.
 
@@ -1937,7 +1937,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C1** — Submission history
 - [x] **C2** — Submission review state
 - [x] **C3** — Lesson summary
-- [ ] **C4** — Glossary detail and search
+- [x] **C4** — Glossary detail and search
 - [ ] **C5** — Quiz list and quota
 - [ ] **C6** — Save quiz answers
 - [ ] **C7** — Mock exam detail
