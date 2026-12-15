@@ -509,7 +509,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B2 · Lesson completion per §9.1
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Implement the final lesson rule and the strict points rule.
 
@@ -1926,7 +1926,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A8** — Content revision identity: nullable `content_id`
 - [x] **A9** — AI service contract and mock (RAG Tutor & proxies)
 - [x] **B1** — Exercise terminal states and `Attempted`
-- [ ] **B2** — Lesson completion per §9.1
+- [x] **B2** — Lesson completion per §9.1
 - [ ] **B3** — Quiz score policy and points
 - [ ] **B4** — AI review trigger only on correct submission
 - [ ] **B5** — Progressive hints: AI, authored fallback, maximum 2

@@ -76,6 +76,8 @@ builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<IEmailSender, EmailSender>();
 builder.Services.AddScoped<ICurrentUserService, CurrentUserService>();
 builder.Services.AddScoped<IWeakTopicService, WeakTopicService>();
+builder.Services.AddScoped<IPointsService, PointsService>();
+builder.Services.AddScoped<ILessonCompletionService, LessonCompletionService>();
 builder.Services.AddSingleton<IIdempotencyService, IdempotencyService>();
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();

@@ -1,4 +1,3 @@
-using System.Data;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Curriculum;
 using CodeBac.Application.DTOs.Glossary;
@@ -7,7 +6,6 @@ using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.WebApi.Extensions;
-using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,17 +19,20 @@ public class LessonsController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
+    private readonly ILessonCompletionService _lessonCompletion;
     private readonly IIdempotencyService _idempotency;
     private readonly ILogger<LessonsController> _logger;
 
     public LessonsController(
         CodeBacDbContext db,
         ICurrentUserService currentUser,
+        ILessonCompletionService lessonCompletion,
         IIdempotencyService idempotency,
         ILogger<LessonsController> logger)
     {
         _db = db;
         _currentUser = currentUser;
+        _lessonCompletion = lessonCompletion;
         _idempotency = idempotency;
         _logger = logger;
     }
@@ -164,74 +165,15 @@ public class LessonsController : ControllerBase
         ProgressUpdateDto dto,
         CancellationToken ct)
     {
-        var lessonExists = await _db.Lessons
-            .AsNoTracking()
-            .WhereActive()
-            .AnyAsync(l => l.Id == id, ct);
-
-        if (!lessonExists)
-        {
-            throw new NotFoundException("Lesson", id);
-        }
-
-        // Business Rule 1: Check if lesson has exercises
-        var exerciseCount = await _db.Exercises
-            .CountAsync(e => e.LessonId == id && !e.IsDeleted, ct);
-
-        if (exerciseCount > 0)
-        {
-            throw new ConflictException(
-                "Manual completion is not permitted for lessons containing exercises.",
-                "EXERCISES_REQUIRED");
-        }
-
-        // Business Rule 2 & 3: If no exercises, allow marking as completed in ACID transaction with atomic raw SQL points update
-        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted);
-
-        var progress = await _db.Progresses
-            .FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == id, ct);
-
-        if (progress == null)
-        {
-            progress = new Progress
-            {
-                Id = Guid.NewGuid(),
-                StudentId = studentId,
-                LessonId = id,
-                Status = dto.Status,
-                CompletionPercentage = dto.Status == ProgressStatus.Completed ? 100.0m : 0.0m,
-                LastAccessedAt = DateTime.UtcNow,
-                CreatedAt = DateTime.UtcNow
-            };
-            _db.Progresses.Add(progress);
-        }
-        else
-        {
-            progress.Status = dto.Status;
-            if (dto.Status == ProgressStatus.Completed)
-            {
-                progress.CompletionPercentage = 100.0m;
-            }
-            progress.LastAccessedAt = DateTime.UtcNow;
-        }
-
-        await _db.SaveChangesAsync(ct);
-
-        int pointsAwarded = 0;
-        if (dto.Status == ProgressStatus.Completed)
-        {
-            pointsAwarded = await LessonCompletionService.AwardLessonBonusAsync(
-                _db, studentId, id, DateTime.UtcNow, ct);
-        }
-
-        await tx.CommitAsync(ct);
+        var result = await _lessonCompletion.UpdateManualLessonProgressAsync(
+            studentId, id, dto.Status, DateTime.UtcNow, ct);
 
         return new
         {
             lessonId = id,
-            status = progress.Status.ToString().ToLowerInvariant(),
-            completionPercentage = progress.CompletionPercentage,
-            pointsAwarded
+            status = result.Status.ToString().ToLowerInvariant(),
+            completionPercentage = result.CompletionPercentage,
+            pointsAwarded = result.PointsAwarded
         };
     }
 }

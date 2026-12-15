@@ -6,7 +6,6 @@ using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.WebApi.Extensions;
-using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +22,8 @@ public class ExercisesController : ControllerBase
     private readonly ICodeRunner _codeRunner;
     private readonly IAiFeedbackQueue _aiFeedbackQueue;
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IPointsService _points;
+    private readonly ILessonCompletionService _lessonCompletion;
     private readonly IIdempotencyService _idempotency;
     private readonly ILogger<ExercisesController> _logger;
 
@@ -32,6 +33,8 @@ public class ExercisesController : ControllerBase
         ICodeRunner codeRunner,
         IAiFeedbackQueue aiFeedbackQueue,
         IServiceScopeFactory scopeFactory,
+        IPointsService points,
+        ILessonCompletionService lessonCompletion,
         IIdempotencyService idempotency,
         ILogger<ExercisesController> logger)
     {
@@ -40,6 +43,8 @@ public class ExercisesController : ControllerBase
         _codeRunner = codeRunner;
         _aiFeedbackQueue = aiFeedbackQueue;
         _scopeFactory = scopeFactory;
+        _points = points;
+        _lessonCompletion = lessonCompletion;
         _idempotency = idempotency;
         _logger = logger;
     }
@@ -504,6 +509,7 @@ public class ExercisesController : ControllerBase
             }
 
             // Tier A (Normal Assignment)
+            var now = DateTime.UtcNow;
             assignedAttempt = priorConsumed + 1;
             sub.AttemptNumber = assignedAttempt;
             sub.Status = finalStatus;
@@ -513,96 +519,6 @@ public class ExercisesController : ControllerBase
             sub.LeaseHeartbeatAt = null;
             exerciseState = Exercise.DeriveState(assignedAttempt.Value, priorHasCorrect || sub.IsCorrect);
 
-            if (sub.IsCorrect)
-            {
-                await _db.SaveChangesAsync(ct);
-
-                var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
-                    VALUES ({Guid.NewGuid()}, {studentId}, 20, {"exercise:" + id}, {DateTime.UtcNow})
-                    ON CONFLICT (student_id, reason) DO NOTHING;", ct);
-
-                if (rowsInserted > 0)
-                {
-                    pointsAwarded = 20;
-                    var profile = await _db.StudentProfiles.FirstOrDefaultAsync(sp => sp.StudentId == studentId, ct);
-                    if (profile != null)
-                    {
-                        profile.TotalPoints += 20;
-                    }
-
-                    await MilestoneBadgeService.AwardMilestoneBadgesAsync(_db, studentId, DateTime.UtcNow, ct);
-                }
-
-                // Check lesson completion gating (Q1 option A: every exercise must be solved)
-                var exercise = await _db.Exercises.FirstOrDefaultAsync(e => e.Id == id, ct);
-                if (exercise != null)
-                {
-                    var totalExercises = await _db.Exercises.CountAsync(e => e.LessonId == exercise.LessonId && !e.IsDeleted, ct);
-                    var solvedCount = await _db.ExerciseSubmissions
-                        .Where(s => s.StudentId == studentId && s.Exercise.LessonId == exercise.LessonId && !s.Exercise.IsDeleted && s.IsCorrect)
-                        .Select(s => s.ExerciseId)
-                        .Distinct()
-                        .CountAsync(ct);
-
-                    var progress = await _db.Progresses.FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == exercise.LessonId, ct);
-
-                    if (solvedCount >= totalExercises)
-                    {
-                        if (progress != null)
-                        {
-                            progress.Status = ProgressStatus.Completed;
-                            progress.CompletionPercentage = 100.0m;
-                            progress.LastAccessedAt = DateTime.UtcNow;
-                        }
-                        else
-                        {
-                            _db.Progresses.Add(new Progress
-                            {
-                                Id = Guid.NewGuid(),
-                                StudentId = studentId,
-                                LessonId = exercise.LessonId,
-                                Status = ProgressStatus.Completed,
-                                CompletionPercentage = 100.0m,
-                                LastAccessedAt = DateTime.UtcNow,
-                                CreatedAt = DateTime.UtcNow
-                            });
-                        }
-
-                        // Q1 (A1): lesson bonus is identical to the no-exercise completion path.
-                        await _db.SaveChangesAsync(ct);
-                        await LessonCompletionService.AwardLessonBonusAsync(
-                            _db, studentId, exercise.LessonId, DateTime.UtcNow, ct);
-                    }
-                    else
-                    {
-                        var percentage = Math.Round(solvedCount * 100.0m / totalExercises, 1);
-
-                        if (progress != null)
-                        {
-                            progress.Status = progress.Status == ProgressStatus.NotStarted
-                                ? ProgressStatus.InProgress
-                                : progress.Status;
-                            progress.CompletionPercentage = percentage;
-                            progress.LastAccessedAt = DateTime.UtcNow;
-                        }
-                        else
-                        {
-                            _db.Progresses.Add(new Progress
-                            {
-                                Id = Guid.NewGuid(),
-                                StudentId = studentId,
-                                LessonId = exercise.LessonId,
-                                Status = ProgressStatus.InProgress,
-                                CompletionPercentage = percentage,
-                                LastAccessedAt = DateTime.UtcNow,
-                                CreatedAt = DateTime.UtcNow
-                            });
-                        }
-                    }
-                }
-            }
-
             if (finalStatus == SubmissionStatus.Completed)
             {
                 sub.AiFeedback = "PENDING";
@@ -610,6 +526,19 @@ public class ExercisesController : ControllerBase
             }
 
             await _db.SaveChangesAsync(ct);
+
+            if (sub.IsCorrect)
+            {
+                pointsAwarded = await _points.AwardOnceAsync(
+                    studentId,
+                    PointsConstants.ExerciseSolvedPoints,
+                    PointsConstants.ExerciseSolvedReason(id),
+                    now,
+                    ct);
+            }
+
+            await _lessonCompletion.SyncAfterExerciseSubmissionAsync(studentId, id, now, ct);
+
             await tx.CommitAsync(ct);
         }
 

@@ -1,13 +1,11 @@
 using CodeBac.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using CodeBac.Infrastructure.Services;
 
 namespace CodeBac.WebApi.Support;
 
 /// <summary>
-/// Milestone badge engine (Task BE-16): after any points award, awards every badge whose
-/// <c>PointsThreshold</c> the student has now reached. Badge definitions live in the
-/// <c>BADGES</c> table (seed content); inserts are idempotent via the composite primary
-/// key <c>STUDENT_BADGES (student_id, badge_id)</c>, so concurrent or retried awards are safe.
+/// Milestone badge engine (Task BE-16): delegates to <see cref="PointsService.AwardMilestoneBadgesAsync"/>
+/// so badge awarding logic lives in one shared Infrastructure helper.
 /// </summary>
 public static class MilestoneBadgeService
 {
@@ -24,17 +22,7 @@ public static class MilestoneBadgeService
     /// Awards all newly-earned milestone badges for the student's current total points.
     /// Call after any points award, inside the caller's transaction if one is open.
     /// </summary>
-    public static async Task<int> AwardMilestoneBadgesAsync(
-        CodeBacDbContext db, Guid studentId, DateTime now, CancellationToken ct = default)
-    {
-        return await db.Database.ExecuteSqlInterpolatedAsync($@"
-            INSERT INTO ""STUDENT_BADGES"" (student_id, badge_id, earned_at)
-            SELECT {studentId}, b.badge_id, {now}
-            FROM ""BADGES"" b
-            JOIN ""STUDENT_PROFILES"" sp ON sp.student_id = {studentId}
-            WHERE b.points_threshold <= sp.total_points
-              AND NOT EXISTS (
-                  SELECT 1 FROM ""STUDENT_BADGES"" sb
-                  WHERE sb.student_id = {studentId} AND sb.badge_id = b.badge_id);", ct);
-    }
+    public static Task<int> AwardMilestoneBadgesAsync(
+        CodeBacDbContext db, Guid studentId, DateTime now, CancellationToken ct = default) =>
+        PointsService.AwardMilestoneBadgesAsync(db, studentId, now, ct);
 }
