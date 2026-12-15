@@ -669,7 +669,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B9 · Points invariants audit
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Unify every point-awarding path behind one atomic ledger helper.
 
@@ -1933,7 +1933,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B6** — Attempt expiry consistency
 - [x] **B7** — Parent linking rules
 - [x] **B8** — Leaderboard default: participate, opt out
-- [ ] **B9** — Points invariants audit
+- [x] **B9** — Points invariants audit
 - [ ] **C1** — Submission history
 - [ ] **C2** — Submission review state
 - [ ] **C3** — Lesson summary

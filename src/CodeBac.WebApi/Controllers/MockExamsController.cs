@@ -28,6 +28,7 @@ public class MockExamsController : ControllerBase
     private readonly ICurrentUserService _currentUser;
     private readonly TimeProvider _timeProvider;
     private readonly IIdempotencyService _idempotency;
+    private readonly IPointsService _points;
     private readonly ILogger<MockExamsController> _logger;
 
     public MockExamsController(
@@ -35,12 +36,14 @@ public class MockExamsController : ControllerBase
         ICurrentUserService currentUser,
         TimeProvider timeProvider,
         IIdempotencyService idempotency,
+        IPointsService points,
         ILogger<MockExamsController> logger)
     {
         _db = db;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
         _idempotency = idempotency;
+        _points = points;
         _logger = logger;
     }
 
@@ -487,27 +490,13 @@ public class MockExamsController : ControllerBase
 
             await _db.SaveChangesAsync(ct);
 
-            // Points: 5 per correct answer, once per (student, question) across attempts.
-            int pointsAwarded = 0;
-            foreach (var questionId in correctlyAnswered)
-            {
-                var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
-                    VALUES ({Guid.NewGuid()}, {studentId}, {PointsPerCorrectAnswer}, {"mockexam:" + id + ":" + questionId}, {now})
-                    ON CONFLICT (student_id, reason) DO NOTHING;", ct);
-
-                pointsAwarded += rowsInserted * PointsPerCorrectAnswer;
-            }
-
-            if (pointsAwarded > 0)
-            {
-                await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE ""STUDENT_PROFILES""
-                    SET total_points = total_points + {pointsAwarded}
-                    WHERE student_id = {studentId};", ct);
-
-                await Support.MilestoneBadgeService.AwardMilestoneBadgesAsync(_db, studentId, now, ct);
-            }
+            // Points: 5 per correct answer, once per (student, question) across attempts via unified IPointsService.
+            var awards = correctlyAnswered
+                .Select(questionId => (PointsPerCorrectAnswer, $"mockexam:{id}:{questionId}"))
+                .ToList();
+            var pointsAwarded = awards.Count > 0
+                ? await _points.AwardBatchOnceAsync(studentId, awards, now, ct)
+                : 0;
 
             // Score policy: Highest keeps the best submitted attempt, Latest keeps this one.
             var finalScore = string.Equals(exam.ScorePolicy, "Highest", StringComparison.OrdinalIgnoreCase)

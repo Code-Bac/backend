@@ -1,3 +1,4 @@
+using System.Data;
 using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -36,6 +37,13 @@ public sealed class PointsService : IPointsService
             return 0;
         }
 
+        // Guarantee ledger insert + total_points update + badge grant execute atomically
+        // even when a caller invokes IPointsService outside an ambient transaction.
+        var ownsTransaction = _db.Database.CurrentTransaction is null;
+        await using var ownedTx = ownsTransaction
+            ? await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct)
+            : null;
+
         var totalAwarded = 0;
         foreach (var (points, reason) in awards)
         {
@@ -43,6 +51,8 @@ public sealed class PointsService : IPointsService
             {
                 continue;
             }
+
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
             var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
                 INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
@@ -52,17 +62,20 @@ public sealed class PointsService : IPointsService
             totalAwarded += rowsInserted * points;
         }
 
-        if (totalAwarded == 0)
+        if (totalAwarded > 0)
         {
-            return 0;
+            await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE ""STUDENT_PROFILES""
+                SET total_points = total_points + {totalAwarded}
+                WHERE student_id = {studentId};", ct);
+
+            await AwardMilestoneBadgesAsync(_db, studentId, now, ct);
         }
 
-        await _db.Database.ExecuteSqlInterpolatedAsync($@"
-            UPDATE ""STUDENT_PROFILES""
-            SET total_points = total_points + {totalAwarded}
-            WHERE student_id = {studentId};", ct);
-
-        await AwardMilestoneBadgesAsync(_db, studentId, now, ct);
+        if (ownedTx is not null)
+        {
+            await ownedTx.CommitAsync(ct);
+        }
 
         return totalAwarded;
     }
@@ -81,7 +94,8 @@ public sealed class PointsService : IPointsService
             WHERE b.points_threshold <= sp.total_points
               AND NOT EXISTS (
                   SELECT 1 FROM ""STUDENT_BADGES"" sb
-                  WHERE sb.student_id = {studentId} AND sb.badge_id = b.badge_id);", ct);
+                  WHERE sb.student_id = {studentId} AND sb.badge_id = b.badge_id)
+            ON CONFLICT (student_id, badge_id) DO NOTHING;", ct);
     }
 }
 
