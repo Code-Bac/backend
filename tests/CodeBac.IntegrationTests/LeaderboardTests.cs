@@ -55,7 +55,7 @@ public class LeaderboardTests : IClassFixture<CustomWebApplicationFactory>, ICla
     }
 
     [Fact]
-    public async Task NewStudent_ParticipatesByDefault()
+    public async Task NewStudent_AppearsOnBothBoards()
     {
         var studentId = await RegisterStudentWithHighPointsAsync();
         var client = _factory.CreateAuthenticatedClient(studentId);
@@ -75,7 +75,7 @@ public class LeaderboardTests : IClassFixture<CustomWebApplicationFactory>, ICla
     }
 
     [Fact]
-    public async Task OptOut_RemovesStudentFromBothBoards()
+    public async Task OptOut_Removes()
     {
         var studentId = await RegisterStudentWithHighPointsAsync();
         var client = _factory.CreateAuthenticatedClient(studentId);
@@ -96,13 +96,127 @@ public class LeaderboardTests : IClassFixture<CustomWebApplicationFactory>, ICla
             .Content.ReadFromJsonAsync<UserProfileDto>(TestJson.Options);
         meAfter!.LeaderboardOptIn.Should().BeFalse();
 
-        // Excluded from both all-time and weekly boards
+        // Excluded from both all-time and weekly boards, and own rank becomes null
         var afterAll = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=alltime"))
             .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
         afterAll!.Entries.Should().NotContain(e => e.StudentId == studentId);
+        afterAll.CurrentUserRank.Should().BeNull();
 
         var afterWeekly = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=weekly"))
             .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
         afterWeekly!.Entries.Should().NotContain(e => e.StudentId == studentId);
+        afterWeekly.CurrentUserRank.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task OptIn_Restores()
+    {
+        var studentId = await RegisterStudentWithHighPointsAsync();
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        // Opt out first
+        (await client.PutAsJsonAsync("/api/v1/users/profile", new { leaderboardOptIn = false }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var whileOut = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=alltime"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        whileOut!.Entries.Should().NotContain(e => e.StudentId == studentId);
+
+        // Opt back in
+        (await client.PutAsJsonAsync("/api/v1/users/profile", new { leaderboardOptIn = true }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var meRestored = await (await client.GetAsync("/api/v1/users/me"))
+            .Content.ReadFromJsonAsync<UserProfileDto>(TestJson.Options);
+        meRestored!.LeaderboardOptIn.Should().BeTrue();
+
+        var allTime = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=alltime"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        allTime!.Entries.Should().Contain(e => e.StudentId == studentId);
+        allTime.CurrentUserRank.Should().NotBeNull();
+
+        var weekly = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=weekly"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        weekly!.Entries.Should().Contain(e => e.StudentId == studentId);
+        weekly.CurrentUserRank.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Migration_PreservesExistingOptOut()
+    {
+        var optedOutStudentId = await RegisterStudentWithHighPointsAsync();
+        var optedOutClient = _factory.CreateAuthenticatedClient(optedOutStudentId);
+
+        // Explicitly opt out
+        (await optedOutClient.PutAsJsonAsync("/api/v1/users/profile", new { leaderboardOptIn = false }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        // Verify the database column default is TRUE for new rows while existing false row stays false
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        var defaultUserId = Guid.NewGuid();
+        var defaultProfileId = Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO "USERS" (user_id, full_name, email, gender, role, email_verified, is_active, created_at)
+            VALUES ({defaultUserId}, 'SQL Default Student', {$"sqldef_{defaultUserId:N}@codebac.test"}, 'Male', 'Student', TRUE, TRUE, NOW());
+            INSERT INTO "STUDENT_PROFILES" (student_profile_id, student_id, total_points, created_at)
+            VALUES ({defaultProfileId}, {defaultUserId}, 0, NOW());
+            """);
+
+        var insertedDefault = await db.StudentProfiles
+            .AsNoTracking()
+            .SingleAsync(p => p.StudentId == defaultUserId);
+        insertedDefault.LeaderboardOptIn.Should().BeTrue("database default for leaderboard_opt_in must be TRUE");
+
+        var preservedOptOut = await db.StudentProfiles
+            .AsNoTracking()
+            .SingleAsync(p => p.StudentId == optedOutStudentId);
+        preservedOptOut.LeaderboardOptIn.Should().BeFalse("explicit opt-out must not be flipped");
+    }
+
+    [Fact]
+    public async Task OwnRank_IsReturned()
+    {
+        var studentId = await RegisterStudentWithHighPointsAsync();
+        var client = _factory.CreateAuthenticatedClient(studentId);
+
+        var allTime = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=alltime"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        allTime.Should().NotBeNull();
+        var allTimeEntry = allTime!.Entries.Single(e => e.StudentId == studentId);
+        allTime.CurrentUserRank.Should().Be(allTimeEntry.Rank);
+
+        var weekly = await (await client.GetAsync("/api/v1/gamification/leaderboard?type=weekly"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        weekly.Should().NotBeNull();
+        var weeklyEntry = weekly!.Entries.Single(e => e.StudentId == studentId);
+        weekly.CurrentUserRank.Should().Be(weeklyEntry.Rank);
+
+        // Student with 0 points who may fall outside Top 50 still receives their exact all-time rank
+        var lowPointsClient = _authFactory.CreateClient();
+        var lowEmail = $"lb_low_{Guid.NewGuid():N}@codebac.test";
+        (await lowPointsClient.PostAsJsonAsync("/api/v1/auth/register/student", new
+        {
+            fullName = "Low Points Student",
+            email = lowEmail,
+            password = "SecurePassword123!",
+            confirmPassword = "SecurePassword123!"
+        })).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var lowUser = await db.Users.SingleAsync(u => u.Email == lowEmail);
+        var lowClient = _factory.CreateAuthenticatedClient(lowUser.Id);
+
+        var lowAllTime = await (await lowClient.GetAsync("/api/v1/gamification/leaderboard?type=alltime"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        lowAllTime!.CurrentUserRank.Should().NotBeNull();
+        lowAllTime.CurrentUserRank!.Value.Should().BeGreaterThan(allTimeEntry.Rank);
+
+        // No weekly transactions yet -> weekly rank is null
+        var lowWeekly = await (await lowClient.GetAsync("/api/v1/gamification/leaderboard?type=weekly"))
+            .Content.ReadFromJsonAsync<LeaderboardDto>(TestJson.Options);
+        lowWeekly!.CurrentUserRank.Should().BeNull();
     }
 }

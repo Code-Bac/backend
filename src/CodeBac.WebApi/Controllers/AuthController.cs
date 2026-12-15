@@ -87,7 +87,11 @@ public class AuthController : ControllerBase
 
             _db.Users.Add(domainUser);
 
-            var profile = new StudentProfile { StudentId = appUser.Id };
+            var profile = new StudentProfile
+            {
+                StudentId = appUser.Id,
+                LeaderboardOptIn = true
+            };
             _db.StudentProfiles.Add(profile);
 
             var linkingCode = _parentLinking.CreateInitialCode(appUser.Id, _timeProvider.GetUtcNow().UtcDateTime);

@@ -2786,6 +2786,11 @@
               "$ref": "#/components/schemas/LeaderboardEntryDto"
             },
             "nullable": true
+          },
+          "currentUserRank": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false

@@ -648,7 +648,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B8 · Leaderboard default: participate, opt out
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Make participation the default and exclusion explicit.
 
@@ -1932,7 +1932,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B5** — Progressive hints: AI, authored fallback, maximum 2
 - [x] **B6** — Attempt expiry consistency
 - [x] **B7** — Parent linking rules
-- [ ] **B8** — Leaderboard default: participate, opt out
+- [x] **B8** — Leaderboard default: participate, opt out
 - [ ] **B9** — Points invariants audit
 - [ ] **C1** — Submission history
 - [ ] **C2** — Submission review state

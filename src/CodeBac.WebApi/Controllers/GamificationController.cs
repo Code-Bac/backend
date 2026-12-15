@@ -21,7 +21,8 @@ public record LeaderboardEntryDto(
 public record LeaderboardDto(
     string Type,
     DateTime? WeekStartUtc,
-    IReadOnlyList<LeaderboardEntryDto> Entries);
+    IReadOnlyList<LeaderboardEntryDto> Entries,
+    int? CurrentUserRank = null);
 
 [ApiController]
 [Route("api/v1/gamification")]
@@ -71,6 +72,7 @@ public class GamificationController : ControllerBase
             .Where(p => p.LeaderboardOptIn && p.Student.IsActive)
             .OrderByDescending(p => p.TotalPoints)
             .ThenBy(p => p.CreatedAt)
+            .ThenBy(p => p.StudentId)
             .Take(TopCount)
             .Select(p => new
             {
@@ -85,11 +87,13 @@ public class GamificationController : ControllerBase
             })
             .ToListAsync(ct);
 
-        return Ok(new LeaderboardDto(
-            "alltime",
-            null,
-            entries.Select((e, i) => new LeaderboardEntryDto(i + 1, e.StudentId, e.FullName, e.TotalPoints, e.BadgeLevel))
-                .ToList()));
+        var ranked = entries
+            .Select((e, i) => new LeaderboardEntryDto(i + 1, e.StudentId, e.FullName, e.TotalPoints, e.BadgeLevel))
+            .ToList();
+
+        var callerRank = await ResolveAllTimeCallerRankAsync(ranked, ct);
+
+        return Ok(new LeaderboardDto("alltime", null, ranked, callerRank));
     }
 
     // GET /api/v1/gamification/points?page=1&pageSize=20
@@ -188,11 +192,109 @@ public class GamificationController : ControllerBase
             .Take(TopCount)
             .ToListAsync(ct);
 
-        return new LeaderboardDto(
-            "weekly",
-            weekStartUtc,
-            entries.Select((e, i) => new LeaderboardEntryDto(i + 1, e.StudentId, e.FullName, e.WeeklyPoints, e.BadgeLevel))
-                .ToList());
+        var ranked = entries
+            .Select((e, i) => new LeaderboardEntryDto(i + 1, e.StudentId, e.FullName, e.WeeklyPoints, e.BadgeLevel))
+            .ToList();
+
+        var callerRank = await ResolveWeeklyCallerRankAsync(weekStartUtc, ranked, ct);
+
+        return new LeaderboardDto("weekly", weekStartUtc, ranked, callerRank);
+    }
+
+    private async Task<int?> ResolveAllTimeCallerRankAsync(
+        IReadOnlyList<LeaderboardEntryDto> topEntries,
+        CancellationToken ct)
+    {
+        var callerId = _currentUser.UserId;
+        if (callerId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var inTop = topEntries.FirstOrDefault(e => e.StudentId == callerId);
+        if (inTop is not null)
+        {
+            return inTop.Rank;
+        }
+
+        var me = await _db.StudentProfiles
+            .AsNoTracking()
+            .Where(p => p.StudentId == callerId && p.LeaderboardOptIn && p.Student.IsActive)
+            .Select(p => new { p.TotalPoints, p.CreatedAt, p.StudentId })
+            .FirstOrDefaultAsync(ct);
+
+        if (me is null)
+        {
+            return null;
+        }
+
+        var ahead = await _db.StudentProfiles
+            .AsNoTracking()
+            .CountAsync(p =>
+                p.LeaderboardOptIn &&
+                p.Student.IsActive &&
+                (p.TotalPoints > me.TotalPoints ||
+                 (p.TotalPoints == me.TotalPoints &&
+                  (p.CreatedAt < me.CreatedAt ||
+                   (p.CreatedAt == me.CreatedAt && p.StudentId.CompareTo(me.StudentId) < 0)))),
+                ct);
+
+        return ahead + 1;
+    }
+
+    private async Task<int?> ResolveWeeklyCallerRankAsync(
+        DateTime weekStartUtc,
+        IReadOnlyList<LeaderboardEntryDto> topEntries,
+        CancellationToken ct)
+    {
+        var callerId = _currentUser.UserId;
+        if (callerId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var inTop = topEntries.FirstOrDefault(e => e.StudentId == callerId);
+        if (inTop is not null)
+        {
+            return inTop.Rank;
+        }
+
+        var isEligible = await _db.StudentProfiles
+            .AsNoTracking()
+            .AnyAsync(p => p.StudentId == callerId && p.LeaderboardOptIn && p.Student.IsActive, ct);
+
+        if (!isEligible)
+        {
+            return null;
+        }
+
+        var myWeekly = await _db.PointsTransactions
+            .AsNoTracking()
+            .Where(t => t.StudentId == callerId && t.CreatedAt >= weekStartUtc)
+            .GroupBy(t => t.StudentId)
+            .Select(g => new { WeeklyPoints = g.Sum(t => t.Points) })
+            .FirstOrDefaultAsync(ct);
+
+        if (myWeekly is null)
+        {
+            return null;
+        }
+
+        var ahead = await _db.PointsTransactions
+            .AsNoTracking()
+            .Where(t => t.CreatedAt >= weekStartUtc)
+            .GroupBy(t => t.StudentId)
+            .Select(g => new { StudentId = g.Key, WeeklyPoints = g.Sum(t => t.Points) })
+            .Join(_db.StudentProfiles.Where(p => p.LeaderboardOptIn && p.Student.IsActive),
+                x => x.StudentId,
+                p => p.StudentId,
+                (x, _) => x)
+            .CountAsync(x =>
+                x.WeeklyPoints > myWeekly.WeeklyPoints ||
+                (x.WeeklyPoints == myWeekly.WeeklyPoints && x.StudentId.CompareTo(callerId) < 0),
+                ct);
+
+        return ahead + 1;
     }
 
     /// <summary>
