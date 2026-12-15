@@ -604,7 +604,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B6 · Attempt expiry consistency
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Make abandoned quiz attempts expire without requiring a request.
 
@@ -1930,7 +1930,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B3** — Quiz score policy and points
 - [x] **B4** — AI review trigger only on correct submission
 - [x] **B5** — Progressive hints: AI, authored fallback, maximum 2
-- [ ] **B6** — Attempt expiry consistency
+- [x] **B6** — Attempt expiry consistency
 - [ ] **B7** — Parent linking rules
 - [ ] **B8** — Leaderboard default: participate, opt out
 - [ ] **B9** — Points invariants audit

@@ -15,14 +15,13 @@ namespace CodeBac.WebApi.Controllers;
 /// Timed mock exam engine (Task BE-15). Attempts follow the same durable-expiry and
 /// advisory-lock discipline as the quiz engine: one active attempt per (student, exam),
 /// deadlines enforced with a 1-minute grace, and expired attempts auto-sealed either on
-/// the next request or by <see cref="Infrastructure.BackgroundJobs.MockExamExpirationWorker"/>.
+/// the next request or by <see cref="Infrastructure.BackgroundJobs.AttemptExpirationWorker"/>.
 /// </summary>
 [ApiController]
 [Route("api/v1/mock-exams")]
 [Authorize(Roles = "student")]
 public class MockExamsController : ControllerBase
 {
-    private const int GraceMinutes = 1;
     private const int PointsPerCorrectAnswer = 5;
 
     private readonly CodeBacDbContext _db;
@@ -145,12 +144,11 @@ public class MockExamsController : ControllerBase
 
             if (active is not null)
             {
-                var expiresAt = active.StartedAt.AddMinutes(exam.DurationMinutes + GraceMinutes);
+                var expiresAt = active.GetExpiresAt(exam.DurationMinutes);
 
-                if (now > expiresAt)
+                if (active.IsExpiredAt(now, exam.DurationMinutes))
                 {
-                    active.SubmittedAt = now;
-                    active.Score = 0;
+                    active.MarkExpired(now);
                     await _db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
 
@@ -160,7 +158,7 @@ public class MockExamsController : ControllerBase
 
                     throw new ConflictException(
                         "The active attempt has expired and was submitted automatically.",
-                        "ATTEMPT_EXPIRED",
+                        ErrorCodes.AttemptExpired,
                         new Dictionary<string, object?> { ["attemptId"] = active.Id });
                 }
 
@@ -236,7 +234,7 @@ public class MockExamsController : ControllerBase
                 attempt.Id,
                 attempt.StartedAt,
                 exam.DurationMinutes,
-                attempt.StartedAt.AddMinutes(exam.DurationMinutes + GraceMinutes),
+                attempt.GetExpiresAt(exam.DurationMinutes),
                 questions.Count,
                 consumed + 1,
                 Math.Max(0, exam.MaxAttempts - consumed - 1));
@@ -255,15 +253,6 @@ public class MockExamsController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
-        // Ownership mismatch is reported as 404 so attempts are not enumerable.
-        var attempt = await _db.MockExamAttempts
-            .FirstOrDefaultAsync(a => a.Id == attemptId && a.ExamId == id && a.StudentId == studentId, ct);
-
-        if (attempt is null)
-        {
-            throw new NotFoundException("Mock exam attempt", attemptId);
-        }
-
         var exam = await _db.MockExams
             .AsNoTracking()
             .WhereActive()
@@ -274,25 +263,44 @@ public class MockExamsController : ControllerBase
         }
 
         var now = UtcNow;
-        var expiresAt = attempt.StartedAt.AddMinutes(exam.DurationMinutes + GraceMinutes);
+        MockExamAttempt attempt;
+        DateTime expiresAt;
 
-        if (attempt.SubmittedAt == null && now > expiresAt)
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
-            attempt.SubmittedAt = now;
-            attempt.Score = 0;
-            await _db.SaveChangesAsync(ct);
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext('exam:' || {studentId} || ':' || {id}));", ct);
 
-            throw new ConflictException(
-                "The attempt has expired and was submitted automatically.",
-                "ATTEMPT_EXPIRED",
-                new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
+            // Ownership mismatch is reported as 404 so attempts are not enumerable.
+            var foundAttempt = await _db.MockExamAttempts
+                .FirstOrDefaultAsync(a => a.Id == attemptId && a.ExamId == id && a.StudentId == studentId, ct);
+
+            if (foundAttempt is null)
+            {
+                throw new NotFoundException("Mock exam attempt", attemptId);
+            }
+
+            attempt = foundAttempt;
+            expiresAt = attempt.GetExpiresAt(exam.DurationMinutes);
+
+            if (attempt.SubmittedAt == null && attempt.IsExpiredAt(now, exam.DurationMinutes))
+            {
+                attempt.MarkExpired(now);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+
+                throw new ConflictException(
+                    "The attempt has expired and was submitted automatically.",
+                    ErrorCodes.AttemptExpired,
+                    new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
+            }
         }
 
         if (attempt.SubmittedAt != null)
         {
             throw new ConflictException(
                 "This attempt has already been submitted.",
-                "ATTEMPT_ALREADY_SUBMITTED",
+                ErrorCodes.AttemptAlreadySubmitted,
                 new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
         }
 
@@ -387,12 +395,11 @@ public class MockExamsController : ControllerBase
                     new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
             }
 
-            var expiresAt = attempt.StartedAt.AddMinutes(exam.DurationMinutes + GraceMinutes);
-            if (now > expiresAt)
+            var expiresAt = attempt.GetExpiresAt(exam.DurationMinutes);
+            if (attempt.IsExpiredAt(now, exam.DurationMinutes))
             {
                 // Durable expiry: seal first, commit, then reject.
-                attempt.SubmittedAt = now;
-                attempt.Score = 0;
+                attempt.MarkExpired(now);
                 await _db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
@@ -402,7 +409,7 @@ public class MockExamsController : ControllerBase
 
                 throw new ConflictException(
                     "The attempt has expired and was submitted automatically.",
-                    "ATTEMPT_EXPIRED",
+                    ErrorCodes.AttemptExpired,
                     new Dictionary<string, object?>
                     {
                         ["attemptId"] = attempt.Id,

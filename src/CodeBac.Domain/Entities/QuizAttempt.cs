@@ -18,4 +18,22 @@ public class QuizAttempt : BaseEntity
     public User Student { get; set; } = null!;
     public Quiz Quiz { get; set; } = null!;
     public ICollection<QuizAnswer> Answers { get; set; } = [];
+
+    public DateTime GetExpiresAt(int durationMinutes, int graceMinutes) =>
+        StartedAt.AddMinutes(durationMinutes + graceMinutes);
+
+    public bool IsExpiredAt(DateTime utcNow, int durationMinutes, int graceMinutes) =>
+        utcNow > GetExpiresAt(durationMinutes, graceMinutes);
+
+    public void MarkExpired(DateTime utcNow)
+    {
+        if (Status != QuizAttemptStatus.InProgress || SubmittedAt is not null)
+        {
+            return;
+        }
+
+        Status = QuizAttemptStatus.Expired;
+        SubmittedAt = utcNow;
+        Score = 0;
+    }
 }

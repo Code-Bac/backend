@@ -138,14 +138,12 @@ public class QuizzesController : ControllerBase
 
             if (activeAttempt is not null)
             {
-                var expiresAt = activeAttempt.StartedAt.AddMinutes(durationMinutes + graceMinutes);
+                var expiresAt = activeAttempt.GetExpiresAt(durationMinutes, graceMinutes);
 
-                if (now > expiresAt)
+                if (activeAttempt.IsExpiredAt(now, durationMinutes, graceMinutes))
                 {
                     // Durable expiry: the consumed slot is committed *before* the 409 is written.
-                    activeAttempt.Status = QuizAttemptStatus.Expired;
-                    activeAttempt.SubmittedAt = now;
-                    activeAttempt.Score = 0;
+                    activeAttempt.MarkExpired(now);
                     await _db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
 
@@ -155,7 +153,7 @@ public class QuizzesController : ControllerBase
 
                     throw new ConflictException(
                         "The active attempt has expired and was submitted automatically.",
-                        "ATTEMPT_EXPIRED",
+                        ErrorCodes.AttemptExpired,
                         new Dictionary<string, object?>
                         {
                             ["attemptId"] = activeAttempt.Id,
@@ -166,7 +164,7 @@ public class QuizzesController : ControllerBase
 
                 throw new ConflictException(
                     "An active attempt already exists for this quiz. Resume it instead of starting a new one.",
-                    "ACTIVE_ATTEMPT_EXISTS",
+                    ErrorCodes.ActiveAttemptExists,
                     new Dictionary<string, object?>
                     {
                         ["attemptId"] = activeAttempt.Id,
@@ -296,36 +294,50 @@ public class QuizzesController : ControllerBase
             throw new NotFoundException("Quiz", id);
         }
 
-        // Ownership mismatch is reported as 404 so attempts are not enumerable.
-        var attempt = await _db.QuizAttempts
-            .FirstOrDefaultAsync(
-                a => a.Id == attemptId && a.QuizId == id && a.StudentId == studentId,
-                ct);
-
-        if (attempt is null)
-        {
-            throw new NotFoundException("Quiz attempt", attemptId);
-        }
-
         var durationMinutes = _options.Quiz.DurationMinutes;
-        var expiresAt = attempt.StartedAt.AddMinutes(durationMinutes + _options.Quiz.GracePeriodMinutes);
+        var graceMinutes = _options.Quiz.GracePeriodMinutes;
         var now = UtcNow;
+        QuizAttempt attempt;
+        DateTime expiresAt;
 
-        if (attempt.Status == QuizAttemptStatus.InProgress && now > expiresAt)
+        await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
-            attempt.Status = QuizAttemptStatus.Expired;
-            attempt.SubmittedAt = now;
-            attempt.Score = 0;
-            await _db.SaveChangesAsync(ct);
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext('quiz:' || {studentId} || ':' || {id}));", ct);
 
-            throw new ConflictException(
-                "The attempt has expired and was submitted automatically.",
-                "ATTEMPT_EXPIRED",
-                new Dictionary<string, object?>
+            // Ownership mismatch is reported as 404 so attempts are not enumerable.
+            var foundAttempt = await _db.QuizAttempts
+                .FirstOrDefaultAsync(
+                    a => a.Id == attemptId && a.QuizId == id && a.StudentId == studentId,
+                    ct);
+
+            if (foundAttempt is null)
+            {
+                throw new NotFoundException("Quiz attempt", attemptId);
+            }
+
+            attempt = foundAttempt;
+            expiresAt = attempt.GetExpiresAt(durationMinutes, graceMinutes);
+
+            if (attempt.Status == QuizAttemptStatus.Expired ||
+                (attempt.Status == QuizAttemptStatus.InProgress && attempt.IsExpiredAt(now, durationMinutes, graceMinutes)))
+            {
+                if (attempt.Status != QuizAttemptStatus.Expired)
                 {
-                    ["attemptId"] = attempt.Id,
-                    ["expiredAt"] = expiresAt
-                });
+                    attempt.MarkExpired(now);
+                    await _db.SaveChangesAsync(ct);
+                    await tx.CommitAsync(ct);
+                }
+
+                throw new ConflictException(
+                    "The attempt has expired and was submitted automatically.",
+                    ErrorCodes.AttemptExpired,
+                    new Dictionary<string, object?>
+                    {
+                        ["attemptId"] = attempt.Id,
+                        ["expiredAt"] = expiresAt
+                    });
+            }
         }
 
         var answers = await _db.QuizAnswers
@@ -433,15 +445,13 @@ public class QuizzesController : ControllerBase
                     new Dictionary<string, object?> { ["attemptId"] = attempt.Id });
             }
 
-            var expiresAt = attempt.StartedAt.AddMinutes(durationMinutes + graceMinutes);
-            if (attempt.Status == QuizAttemptStatus.Expired || now > expiresAt)
+            var expiresAt = attempt.GetExpiresAt(durationMinutes, graceMinutes);
+            if (attempt.Status == QuizAttemptStatus.Expired || attempt.IsExpiredAt(now, durationMinutes, graceMinutes))
             {
                 // Durable expiry: the consumed slot is committed *before* the 409 is written.
                 if (attempt.Status != QuizAttemptStatus.Expired)
                 {
-                    attempt.Status = QuizAttemptStatus.Expired;
-                    attempt.SubmittedAt = now;
-                    attempt.Score = 0;
+                    attempt.MarkExpired(now);
                     await _db.SaveChangesAsync(ct);
                     await tx.CommitAsync(ct);
 
@@ -452,7 +462,7 @@ public class QuizzesController : ControllerBase
 
                 throw new ConflictException(
                     "The attempt has expired and was submitted automatically.",
-                    "ATTEMPT_EXPIRED",
+                    ErrorCodes.AttemptExpired,
                     new Dictionary<string, object?>
                     {
                         ["attemptId"] = attempt.Id,
