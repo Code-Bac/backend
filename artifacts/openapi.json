@@ -2502,6 +2502,14 @@
           "difficulty": {
             "type": "string",
             "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "nullable": true
+          },
+          "hintsUsed": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -4039,6 +4047,10 @@
             "items": {
               "$ref": "#/components/schemas/TestCaseResultDto"
             },
+            "nullable": true
+          },
+          "exerciseStatus": {
+            "type": "string",
             "nullable": true
           }
         },

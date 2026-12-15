@@ -22,7 +22,8 @@ public record SubmissionResultDto(
     bool IsCorrect,
     int PointsAwarded,
     int SubmissionsRemaining,
-    List<TestCaseResultDto> TestCaseResults
+    List<TestCaseResultDto> TestCaseResults,
+    string ExerciseStatus = "NotStarted"
 );
 
 public record ReferenceSolutionDto(

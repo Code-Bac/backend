@@ -18,6 +18,8 @@ public record ExerciseDetailDto(
     int SubmissionsRemaining,
     bool IsSolved,
     List<VisibleTestCaseDto> TestCases,
-    string? Difficulty = null
+    string? Difficulty = null,
+    string Status = "NotStarted",
+    int HintsUsed = 0
 );
 

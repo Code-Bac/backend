@@ -487,7 +487,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B1 · Exercise terminal states and `Attempted`
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add the derived exercise state machine `NotStarted → InProgress → Solved` or `Attempted`.
 
@@ -1925,7 +1925,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A7** — Idempotency keys for write paths
 - [x] **A8** — Content revision identity: nullable `content_id`
 - [x] **A9** — AI service contract and mock (RAG Tutor & proxies)
-- [ ] **B1** — Exercise terminal states and `Attempted`
+- [x] **B1** — Exercise terminal states and `Attempted`
 - [ ] **B2** — Lesson completion per §9.1
 - [ ] **B3** — Quiz score policy and points
 - [ ] **B4** — AI review trigger only on correct submission

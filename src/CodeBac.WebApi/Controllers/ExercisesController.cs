@@ -47,7 +47,7 @@ public class ExercisesController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ExerciseDetailDto>> GetExercise(Guid id, CancellationToken ct)
     {
-        var studentId = _currentUser.UserId;
+        var studentId = RequireStudentId();
 
         var exercise = await _db.Exercises
             .AsNoTracking()
@@ -66,8 +66,12 @@ public class ExercisesController : ControllerBase
             .ToListAsync(ct);
 
         int used = submissions.Count(s => s.AttemptNumber != null);
-        int remaining = Math.Max(0, 5 - used);
-        bool isSolved = submissions.Any(s => s.IsCorrect);
+        int remaining = Math.Max(0, Exercise.MaxAttempts - used);
+        var state = Exercise.DeriveState(submissions);
+
+        int hintsUsed = await _db.AiInteractions
+            .AsNoTracking()
+            .CountAsync(i => i.StudentId == studentId && i.Prompt == HintRequestPrompt(id), ct);
 
         var visibleTestCases = exercise.TestCases
             .OrderBy(tc => tc.OrderIndex)
@@ -83,16 +87,18 @@ public class ExercisesController : ControllerBase
             OrderIndex: exercise.OrderIndex,
             SubmissionsUsed: used,
             SubmissionsRemaining: remaining,
-            IsSolved: isSolved,
+            IsSolved: state == ExerciseState.Solved,
             TestCases: visibleTestCases,
-            Difficulty: exercise.Difficulty
+            Difficulty: exercise.Difficulty,
+            Status: state.ToString(),
+            HintsUsed: hintsUsed
         ));
     }
 
     [HttpGet("{id:guid}/solution")]
     public async Task<ActionResult<ReferenceSolutionDto>> GetSolution(Guid id, CancellationToken ct)
     {
-        var studentId = _currentUser.UserId;
+        var studentId = RequireStudentId();
 
         var exercise = await _db.Exercises
             .AsNoTracking()
@@ -109,10 +115,8 @@ public class ExercisesController : ControllerBase
             .Where(s => s.StudentId == studentId && s.ExerciseId == id)
             .ToListAsync(ct);
 
-        bool isSolved = submissions.Any(s => s.IsCorrect);
-        int consumedAttempts = submissions.Count(s => s.AttemptNumber != null);
-
-        if (!isSolved && consumedAttempts < 5)
+        var state = Exercise.DeriveState(submissions);
+        if (!Exercise.IsSolutionUnlocked(state))
         {
             throw new ForbiddenException("Reference solution is locked until exercise is solved or 5 attempts are consumed.");
         }
@@ -186,6 +190,11 @@ public class ExercisesController : ControllerBase
         return Ok(new HintResponseDto(nextNumber, hint.Content, MaxHints - nextNumber));
     }
 
+    private Guid RequireStudentId() =>
+        _currentUser.UserId == Guid.Empty
+            ? throw new ForbiddenException("Invalid student identity.")
+            : _currentUser.UserId;
+
     private static string HintRequestPrompt(Guid exerciseId) => $"HINT_REQUEST:{exerciseId}";
 
     [HttpPost("{id:guid}/submit")]
@@ -245,9 +254,11 @@ public class ExercisesController : ControllerBase
             var activeReservations = await _db.ExerciseSubmissions
                 .CountAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.Status == SubmissionStatus.Pending && s.LeaseUntil > DateTime.UtcNow, ct);
 
-            if (consumedCount + activeReservations >= 5)
+            if (consumedCount + activeReservations >= Exercise.MaxAttempts)
             {
-                throw new ConflictException("Maximum 5 submissions reached for this exercise.", "SUBMISSION_LIMIT_REACHED");
+                throw new ConflictException(
+                    "Maximum 5 attempts reached for this exercise.",
+                    ErrorCodes.AttemptLimitReached);
             }
 
             var pendingSubmission = new ExerciseSubmission
@@ -402,6 +413,7 @@ public class ExercisesController : ControllerBase
         int pointsAwarded = 0;
         int? assignedAttempt = null;
         int remainingAttempts;
+        ExerciseState exerciseState;
 
         await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
@@ -418,9 +430,12 @@ public class ExercisesController : ControllerBase
             if (sub.Status != SubmissionStatus.Pending)
             {
                 await tx.RollbackAsync(ct);
-                var storedConsumed = await _db.ExerciseSubmissions
-                    .CountAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.AttemptNumber != null, ct);
-                var storedRemaining = Math.Max(0, 5 - storedConsumed);
+                var storedSubmissions = await _db.ExerciseSubmissions
+                    .AsNoTracking()
+                    .Where(s => s.StudentId == studentId && s.ExerciseId == id)
+                    .ToListAsync(ct);
+                var storedConsumed = storedSubmissions.Count(s => s.AttemptNumber != null);
+                var storedRemaining = Math.Max(0, Exercise.MaxAttempts - storedConsumed);
                 return new SubmissionResultDto(
                     SubmissionId: sub.Id,
                     AttemptNumber: sub.AttemptNumber,
@@ -428,7 +443,8 @@ public class ExercisesController : ControllerBase
                     IsCorrect: sub.IsCorrect,
                     PointsAwarded: 0,
                     SubmissionsRemaining: storedRemaining,
-                    TestCaseResults: testCaseResults
+                    TestCaseResults: testCaseResults,
+                    ExerciseStatus: Exercise.DeriveState(storedSubmissions).ToString()
                 );
             }
 
@@ -441,6 +457,9 @@ public class ExercisesController : ControllerBase
 
             var priorConsumed = await _db.ExerciseSubmissions
                 .CountAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.AttemptNumber != null && s.Id != submissionId, ct);
+
+            var priorHasCorrect = await _db.ExerciseSubmissions
+                .AnyAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.AttemptNumber != null && s.IsCorrect && s.Id != submissionId, ct);
 
             if (finalStatus == SubmissionStatus.Failed || finalStatus == SubmissionStatus.ExecutionError)
             {
@@ -455,7 +474,7 @@ public class ExercisesController : ControllerBase
                 await _db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
-                remainingAttempts = Math.Max(0, 5 - priorConsumed);
+                remainingAttempts = Math.Max(0, Exercise.MaxAttempts - priorConsumed);
                 return new SubmissionResultDto(
                     SubmissionId: sub.Id,
                     AttemptNumber: null,
@@ -463,12 +482,13 @@ public class ExercisesController : ControllerBase
                     IsCorrect: false,
                     PointsAwarded: 0,
                     SubmissionsRemaining: remainingAttempts,
-                    TestCaseResults: testCaseResults
+                    TestCaseResults: testCaseResults,
+                    ExerciseStatus: Exercise.DeriveState(priorConsumed, priorHasCorrect).ToString()
                 );
             }
 
             // Tier D (Quota Conflict)
-            if (priorConsumed >= 5)
+            if (priorConsumed >= Exercise.MaxAttempts)
             {
                 sub.Status = SubmissionStatus.ExecutionError;
                 sub.AttemptNumber = null;
@@ -478,7 +498,9 @@ public class ExercisesController : ControllerBase
 
                 await _db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
-                throw new ConflictException("Maximum 5 submissions reached for this exercise.", "SUBMISSION_LIMIT_REACHED");
+                throw new ConflictException(
+                    "Maximum 5 attempts reached for this exercise.",
+                    ErrorCodes.AttemptLimitReached);
             }
 
             // Tier A (Normal Assignment)
@@ -489,6 +511,7 @@ public class ExercisesController : ControllerBase
             sub.LeaseToken = null;
             sub.LeaseUntil = null;
             sub.LeaseHeartbeatAt = null;
+            exerciseState = Exercise.DeriveState(assignedAttempt.Value, priorHasCorrect || sub.IsCorrect);
 
             if (sub.IsCorrect)
             {
@@ -590,7 +613,7 @@ public class ExercisesController : ControllerBase
             await tx.CommitAsync(ct);
         }
 
-        remainingAttempts = Math.Max(0, 5 - (assignedAttempt ?? 0));
+        remainingAttempts = Math.Max(0, Exercise.MaxAttempts - (assignedAttempt ?? 0));
         return new SubmissionResultDto(
             SubmissionId: submissionId,
             AttemptNumber: assignedAttempt,
@@ -598,7 +621,8 @@ public class ExercisesController : ControllerBase
             IsCorrect: finalStatus == SubmissionStatus.Completed && allPassed,
             PointsAwarded: pointsAwarded,
             SubmissionsRemaining: remainingAttempts,
-            TestCaseResults: testCaseResults
+            TestCaseResults: testCaseResults,
+            ExerciseStatus: exerciseState.ToString()
         );
     }
 }
