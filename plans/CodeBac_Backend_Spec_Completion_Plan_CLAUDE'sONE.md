@@ -725,7 +725,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C3 · Lesson summary
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /lessons/{id}/summary` returning the summary cards; return 404 when the lesson is unpublished or soft-deleted.
 
@@ -1936,7 +1936,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B9** — Points invariants audit
 - [x] **C1** — Submission history
 - [x] **C2** — Submission review state
-- [ ] **C3** — Lesson summary
+- [x] **C3** — Lesson summary
 - [ ] **C4** — Glossary detail and search
 - [ ] **C5** — Quiz list and quota
 - [ ] **C6** — Save quiz answers

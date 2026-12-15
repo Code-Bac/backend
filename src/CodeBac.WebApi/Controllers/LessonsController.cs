@@ -139,6 +139,41 @@ public class LessonsController : ControllerBase
         return Ok(result);
     }
 
+    // GET /api/v1/lessons/{id}/summary
+    [HttpGet("{id:guid}/summary")]
+    public async Task<ActionResult<LessonSummaryContentDto>> GetLessonSummary(Guid id, CancellationToken ct)
+    {
+        var lesson = await _db.Lessons
+            .AsNoTracking()
+            .WhereActive()
+            .Where(l => l.Id == id && !l.Unit.IsDeleted && !l.Unit.Subject.IsDeleted)
+            .Select(l => new
+            {
+                l.Id,
+                l.TitleAr,
+                l.TitleEn,
+                Summaries = l.Summaries
+                    .Where(s => !s.IsDeleted)
+                    .OrderBy(s => s.Scope)
+                    .ThenBy(s => s.CreatedAt)
+                    .ThenBy(s => s.Id)
+                    .Select(s => new SummaryDto(s.Id, s.LessonId, s.Scope, s.Content))
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (lesson is null)
+        {
+            throw new NotFoundException("Lesson", id);
+        }
+
+        return Ok(new LessonSummaryContentDto(
+            lesson.Id,
+            lesson.TitleAr,
+            lesson.TitleEn,
+            lesson.Summaries));
+    }
+
     // PATCH /api/v1/lessons/{id}/progress
     [HttpPatch("{id:guid}/progress")]
     [Authorize(Roles = "student")]
