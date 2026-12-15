@@ -54,6 +54,133 @@ public class QuizzesController : ControllerBase
 
     private DateTime UtcNow => _timeProvider.GetUtcNow().UtcDateTime;
 
+    // GET /api/v1/quizzes?lessonId=...&unitId=...&page=1&pageSize=20
+    [HttpGet]
+    public async Task<ActionResult<PagedResult<QuizListItemDto>>> GetQuizzes(
+        [FromQuery] Guid? lessonId = null,
+        [FromQuery] Guid? unitId = null,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
+        CancellationToken ct = default)
+    {
+        PagedResult.Validate(page, pageSize);
+
+        var query = _db.Quizzes
+            .AsNoTracking()
+            .WhereActive();
+
+        if (lessonId.HasValue)
+        {
+            var targetLessonId = lessonId.Value;
+            query = query.Where(q => q.LessonId == targetLessonId);
+        }
+
+        if (unitId.HasValue)
+        {
+            var targetUnitId = unitId.Value;
+            query = query.Where(q => q.Lesson.UnitId == targetUnitId);
+        }
+
+        var quizPage = await query
+            .OrderBy(q => q.Lesson.Unit.OrderIndex)
+            .ThenBy(q => q.Lesson.OrderIndex)
+            .ThenBy(q => q.CreatedAt)
+            .ThenBy(q => q.Id)
+            .Select(q => new
+            {
+                q.Id,
+                q.LessonId,
+                UnitId = q.Lesson.UnitId,
+                q.Title,
+                q.MaxAttempts,
+                q.ScorePolicy,
+                QuestionCount = q.QuizQuestions.Count(qq =>
+                    !qq.Question.IsDeleted
+                    && !qq.Question.Lesson.IsDeleted
+                    && !qq.Question.Lesson.Unit.IsDeleted
+                    && !qq.Question.Lesson.Unit.Subject.IsDeleted)
+            })
+            .ToPagedResultAsync(page, pageSize, ct);
+
+        var studentId = _currentUser.UserId;
+        var quizIds = quizPage.Items.Select(q => q.Id).ToList();
+
+        var attemptsByQuiz = quizIds.Count > 0 && studentId != Guid.Empty
+            ? (await _db.QuizAttempts
+                .AsNoTracking()
+                .Where(a => a.StudentId == studentId
+                            && quizIds.Contains(a.QuizId)
+                            && (a.SubmittedAt != null || a.Status == QuizAttemptStatus.Expired))
+                .Select(a => new
+                {
+                    a.QuizId,
+                    a.AttemptNumber,
+                    a.Score,
+                    a.Status,
+                    a.SubmittedAt
+                })
+                .ToListAsync(ct))
+                .GroupBy(a => a.QuizId)
+                .ToDictionary(g => g.Key, g => g.ToList())
+            : [];
+
+        var items = quizPage.Items.Select(q =>
+        {
+            var maxAttempts = q.MaxAttempts > 0 ? q.MaxAttempts : _options.Quiz.MaxAttempts;
+            var canonicalPolicy = QuizScorePolicyCalculator.NormalizePolicy(q.ScorePolicy);
+            attemptsByQuiz.TryGetValue(q.Id, out var attempts);
+
+            var attemptsUsed = attempts?.Count ?? 0;
+            var attemptsRemaining = Math.Max(0, maxAttempts - attemptsUsed);
+
+            decimal? bestScore = null;
+            decimal? latestScore = null;
+            decimal? countedScore = null;
+
+            if (attempts is { Count: > 0 })
+            {
+                var submitted = attempts
+                    .Where(a => a.Status == QuizAttemptStatus.Submitted && a.SubmittedAt != null)
+                    .ToList();
+                if (submitted.Count > 0)
+                {
+                    var scores = submitted.Select(a => a.Score).ToList();
+                    bestScore = scores.Max();
+                    latestScore = submitted
+                        .OrderByDescending(a => a.AttemptNumber)
+                        .ThenByDescending(a => a.SubmittedAt)
+                        .First()
+                        .Score;
+                    countedScore = QuizScorePolicyCalculator
+                        .Evaluate(canonicalPolicy, scores, latestScore.Value)
+                        .CountedScore;
+                }
+            }
+
+            return new QuizListItemDto(
+                q.Id,
+                q.LessonId,
+                q.UnitId,
+                q.Title,
+                q.QuestionCount,
+                maxAttempts,
+                attemptsUsed,
+                attemptsRemaining,
+                canonicalPolicy,
+                countedScore,
+                bestScore,
+                latestScore);
+        }).ToList();
+
+        return Ok(new PagedResult<QuizListItemDto>
+        {
+            Items = items,
+            Page = quizPage.Page,
+            PageSize = quizPage.PageSize,
+            TotalCount = quizPage.TotalCount
+        });
+    }
+
     // GET /api/v1/quizzes/{id}
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<QuizDto>> GetQuiz(Guid id, CancellationToken ct)
@@ -82,7 +209,9 @@ public class QuizzesController : ControllerBase
         return Ok(quiz);
     }
 
-    // POST /api/v1/quizzes/{id}/start
+    // POST /api/v1/quizzes/{id}/attempts (canonical spec route)
+    // POST /api/v1/quizzes/{id}/start (legacy alias)
+    [HttpPost("{id:guid}/attempts")]
     [HttpPost("{id:guid}/start")]
     [Authorize(Roles = "student")]
     public async Task<ActionResult<QuizResultDto>> StartQuiz(Guid id, CancellationToken ct)
