@@ -543,7 +543,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### B3 · Quiz score policy and points
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Implement the counted-score policy and idempotent quiz points.
 
@@ -1927,7 +1927,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **A9** — AI service contract and mock (RAG Tutor & proxies)
 - [x] **B1** — Exercise terminal states and `Attempted`
 - [x] **B2** — Lesson completion per §9.1
-- [ ] **B3** — Quiz score policy and points
+- [x] **B3** — Quiz score policy and points
 - [ ] **B4** — AI review trigger only on correct submission
 - [ ] **B5** — Progressive hints: AI, authored fallback, maximum 2
 - [ ] **B6** — Attempt expiry consistency

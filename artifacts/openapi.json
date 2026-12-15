@@ -3663,6 +3663,21 @@
               "$ref": "#/components/schemas/QuizQuestionFeedbackDto"
             },
             "nullable": true
+          },
+          "countedScore": {
+            "type": "number",
+            "format": "double"
+          },
+          "scorePolicy": {
+            "type": "string",
+            "nullable": true
+          },
+          "weakTopics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeakTopicDto"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false

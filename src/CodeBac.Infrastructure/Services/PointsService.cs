@@ -17,36 +17,54 @@ public sealed class PointsService : IPointsService
         _db = db;
     }
 
-    public async Task<int> AwardOnceAsync(
+    public Task<int> AwardOnceAsync(
         Guid studentId,
         int points,
         string reason,
         DateTime now,
+        CancellationToken ct = default) =>
+        AwardBatchOnceAsync(studentId, [(points, reason)], now, ct);
+
+    public async Task<int> AwardBatchOnceAsync(
+        Guid studentId,
+        IReadOnlyCollection<(int Points, string Reason)> awards,
+        DateTime now,
         CancellationToken ct = default)
     {
-        if (points <= 0)
+        if (awards.Count == 0)
         {
             return 0;
         }
 
-        var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-            INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
-            VALUES ({Guid.NewGuid()}, {studentId}, {points}, {reason}, {now})
-            ON CONFLICT (student_id, reason) DO NOTHING;", ct);
+        var totalAwarded = 0;
+        foreach (var (points, reason) in awards)
+        {
+            if (points <= 0)
+            {
+                continue;
+            }
 
-        if (rowsInserted == 0)
+            var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
+                VALUES ({Guid.NewGuid()}, {studentId}, {points}, {reason}, {now})
+                ON CONFLICT (student_id, reason) DO NOTHING;", ct);
+
+            totalAwarded += rowsInserted * points;
+        }
+
+        if (totalAwarded == 0)
         {
             return 0;
         }
 
         await _db.Database.ExecuteSqlInterpolatedAsync($@"
             UPDATE ""STUDENT_PROFILES""
-            SET total_points = total_points + {points}
+            SET total_points = total_points + {totalAwarded}
             WHERE student_id = {studentId};", ct);
 
         await AwardMilestoneBadgesAsync(_db, studentId, now, ct);
 
-        return points;
+        return totalAwarded;
     }
 
     public static async Task<int> AwardMilestoneBadgesAsync(

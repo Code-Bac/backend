@@ -16,5 +16,15 @@ public interface IPointsService
         string reason,
         DateTime now,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Atomically awards a batch of idempotent ledger entries for the same student inside the
+    /// active transaction, updating <c>STUDENT_PROFILES.total_points</c> and milestone badges once.
+    /// </summary>
+    Task<int> AwardBatchOnceAsync(
+        Guid studentId,
+        IReadOnlyCollection<(int Points, string Reason)> awards,
+        DateTime now,
+        CancellationToken ct = default);
 }
 

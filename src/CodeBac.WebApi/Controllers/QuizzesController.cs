@@ -3,6 +3,7 @@ using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Assessments;
 using CodeBac.Application.Interfaces;
 using CodeBac.Application.Options;
+using CodeBac.Application.Services;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
@@ -26,6 +27,8 @@ public class QuizzesController : ControllerBase
     private readonly ICurrentUserService _currentUser;
     private readonly AssessmentOptions _options;
     private readonly TimeProvider _timeProvider;
+    private readonly IPointsService _points;
+    private readonly IWeakTopicService _weakTopics;
     private readonly IIdempotencyService _idempotency;
     private readonly ILogger<QuizzesController> _logger;
 
@@ -34,6 +37,8 @@ public class QuizzesController : ControllerBase
         ICurrentUserService currentUser,
         IOptions<AssessmentOptions> options,
         TimeProvider timeProvider,
+        IPointsService points,
+        IWeakTopicService weakTopics,
         IIdempotencyService idempotency,
         ILogger<QuizzesController> logger)
     {
@@ -41,6 +46,8 @@ public class QuizzesController : ControllerBase
         _currentUser = currentUser;
         _options = options.Value;
         _timeProvider = timeProvider;
+        _points = points;
+        _weakTopics = weakTopics;
         _idempotency = idempotency;
         _logger = logger;
     }
@@ -544,34 +551,30 @@ public class QuizzesController : ControllerBase
 
             await _db.SaveChangesAsync(ct);
 
-            // ── Points: once per (student, question) via the ledger's
-            //    UNIQUE (student_id, reason) constraint — re-attempts never re-award.
-            int pointsAwarded = 0;
-            foreach (var (questionId, points) in earnedByQuestion)
+            var completedScores = await _db.QuizAttempts
+                .AsNoTracking()
+                .Where(a => a.StudentId == studentId && a.QuizId == id && a.SubmittedAt != null)
+                .Select(a => a.Score)
+                .ToListAsync(ct);
+
+            var scoreEval = QuizScorePolicyCalculator.Evaluate(quiz.ScorePolicy, completedScores, attempt.Score);
+
+            // ── Points: only the counted attempt awards, once per (student, question) via
+            //    UNIQUE (student_id, reason) — retakes and later lower Latest scores never claw back.
+            var pointsAwarded = 0;
+            if (scoreEval.IsCurrentAttemptCounted && earnedByQuestion.Count > 0)
             {
-                var rowsInserted = await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO ""POINTS_TRANSACTIONS"" (transaction_id, student_id, points, reason, created_at)
-                    VALUES ({Guid.NewGuid()}, {studentId}, {points}, {"quizq:" + id + ":" + questionId}, {now})
-                    ON CONFLICT (student_id, reason) DO NOTHING;", ct);
-
-                pointsAwarded += rowsInserted * points;
-            }
-
-            if (pointsAwarded > 0)
-            {
-                await _db.Database.ExecuteSqlInterpolatedAsync($@"
-                    UPDATE ""STUDENT_PROFILES""
-                    SET total_points = total_points + {pointsAwarded}
-                    WHERE student_id = {studentId};", ct);
-
-                await CodeBac.WebApi.Support.MilestoneBadgeService.AwardMilestoneBadgesAsync(_db, studentId, now, ct);
+                var awards = earnedByQuestion
+                    .Select(kv => (kv.Value, PointsConstants.QuizQuestionReason(id, kv.Key)))
+                    .ToList();
+                pointsAwarded = await _points.AwardBatchOnceAsync(studentId, awards, now, ct);
             }
 
             await tx.CommitAsync(ct);
 
             _logger.LogInformation(
-                "Submitted quiz attempt {AttemptId} for student {StudentId} on quiz {QuizId}: score {Score}/{MaxScore}, correct {CorrectCount}/{Total}, points {PointsAwarded}.",
-                attempt.Id, studentId, id, score, attempt.MaxScore, correctCount, allocated.Count, pointsAwarded);
+                "Submitted quiz attempt {AttemptId} for student {StudentId} on quiz {QuizId}: score {Score}/{MaxScore}, counted {CountedScore} ({ScorePolicy}), correct {CorrectCount}/{Total}, points {PointsAwarded}.",
+                attempt.Id, studentId, id, score, attempt.MaxScore, scoreEval.CountedScore, scoreEval.ScorePolicy, correctCount, allocated.Count, pointsAwarded);
 
             result = new QuizSubmissionResultDto(
                 attempt.Id,
@@ -582,7 +585,9 @@ public class QuizzesController : ControllerBase
                 correctCount,
                 pointsAwarded,
                 0,
-                feedback);
+                feedback,
+                CountedScore: scoreEval.CountedScore,
+                ScorePolicy: scoreEval.ScorePolicy);
         }
 
         var consumedAttempts = await _db.QuizAttempts
@@ -594,8 +599,13 @@ public class QuizzesController : ControllerBase
                 ct);
 
         var attemptsRemaining = Math.Max(0, maxAttempts - consumedAttempts);
+        var weakTopics = await _weakTopics.GetWeakTopicsAsync(studentId, ct);
 
-        return result with { AttemptsRemaining = attemptsRemaining };
+        return result with
+        {
+            AttemptsRemaining = attemptsRemaining,
+            WeakTopics = weakTopics
+        };
     }
 
     // ── Question allocation ────────────────────────────────────────────
