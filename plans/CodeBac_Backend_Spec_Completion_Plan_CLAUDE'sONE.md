@@ -693,7 +693,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C1 · Submission history
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /exercises/{id}/submissions` with the student's own history, newest first, paginated, and stripped of hidden test data.
 
@@ -1934,7 +1934,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **B7** — Parent linking rules
 - [x] **B8** — Leaderboard default: participate, opt out
 - [x] **B9** — Points invariants audit
-- [ ] **C1** — Submission history
+- [x] **C1** — Submission history
 - [ ] **C2** — Submission review state
 - [ ] **C3** — Lesson summary
 - [ ] **C4** — Glossary detail and search

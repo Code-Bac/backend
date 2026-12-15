@@ -130,6 +130,92 @@ public class ExercisesController : ControllerBase
         return Ok(new ReferenceSolutionDto(exercise.Id, exercise.SolutionCode));
     }
 
+    // GET /api/v1/exercises/{id}/submissions?page=1&pageSize=20
+    [HttpGet("{id:guid}/submissions")]
+    public async Task<ActionResult<PagedResult<SubmissionHistoryItemDto>>> GetSubmissions(
+        Guid id,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
+        CancellationToken ct = default)
+    {
+        PagedResult.Validate(page, pageSize);
+        var studentId = RequireStudentId();
+
+        var exerciseExists = await _db.Exercises
+            .AsNoTracking()
+            .WhereActive()
+            .AnyAsync(e => e.Id == id, ct);
+
+        if (!exerciseExists)
+        {
+            throw new NotFoundException("Exercise", id);
+        }
+
+        var history = await _db.ExerciseSubmissions
+            .AsNoTracking()
+            .Where(s => s.StudentId == studentId && s.ExerciseId == id)
+            .OrderByDescending(s => s.SubmittedAt)
+            .ThenByDescending(s => s.Id)
+            .Select(s => new SubmissionHistoryItemDto(
+                s.Id,
+                s.ExerciseId,
+                s.AttemptNumber,
+                s.Status.ToString(),
+                s.IsCorrect,
+                s.SubmittedCode,
+                s.AiFeedback == ExerciseSubmission.AiFeedbackPending
+                    || s.AiFeedback == ExerciseSubmission.AiFeedbackProcessing
+                    ? "pending"
+                    : string.IsNullOrWhiteSpace(s.AiFeedback)
+                        || s.AiFeedback == ExerciseSubmission.AiFeedbackUnavailable
+                        ? "unavailable"
+                        : "available",
+                s.SubmittedAt))
+            .ToPagedResultAsync(page, pageSize, ct);
+
+        return Ok(history);
+    }
+
+    // GET /api/v1/exercises/{id}/submissions/{submissionId}
+    [HttpGet("{id:guid}/submissions/{submissionId:guid}")]
+    public async Task<ActionResult<SubmissionHistoryItemDto>> GetSubmission(
+        Guid id,
+        Guid submissionId,
+        CancellationToken ct = default)
+    {
+        var studentId = RequireStudentId();
+
+        var exerciseExists = await _db.Exercises
+            .AsNoTracking()
+            .WhereActive()
+            .AnyAsync(e => e.Id == id, ct);
+
+        if (!exerciseExists)
+        {
+            throw new NotFoundException("Exercise", id);
+        }
+
+        var submission = await _db.ExerciseSubmissions
+            .AsNoTracking()
+            .Where(s => s.Id == submissionId && s.ExerciseId == id && s.StudentId == studentId)
+            .FirstOrDefaultAsync(ct);
+
+        if (submission is null)
+        {
+            throw new NotFoundException("Submission", submissionId);
+        }
+
+        return Ok(new SubmissionHistoryItemDto(
+            submission.Id,
+            submission.ExerciseId,
+            submission.AttemptNumber,
+            submission.Status.ToString(),
+            submission.IsCorrect,
+            submission.SubmittedCode,
+            submission.GetReviewState(),
+            submission.SubmittedAt));
+    }
+
     // POST /api/v1/exercises/{id}/hints
     [HttpPost("{id:guid}/hints")]
     public async Task<ActionResult<HintResponseDto>> RequestHint(Guid id, CancellationToken ct)
