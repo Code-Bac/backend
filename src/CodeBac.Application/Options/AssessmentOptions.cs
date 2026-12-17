@@ -12,6 +12,7 @@ public class AssessmentOptions
 
     public QuizOptions Quiz { get; set; } = new();
     public WeakTopicOptions WeakTopics { get; set; } = new();
+    public RecommendationOptions Recommendations { get; set; } = new();
 }
 
 public class QuizOptions : IValidatableObject
@@ -71,4 +72,11 @@ public class WeakTopicOptions : IValidatableObject
                 [nameof(ErrorRateThreshold)]);
         }
     }
+}
+
+public class RecommendationOptions
+{
+    /// <summary>Maximum number of active lesson recommendations persisted per student (default 5).</summary>
+    [Range(1, 20)]
+    public int MaxCount { get; set; } = 5;
 }

@@ -807,7 +807,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### D1 · Recommendation pipeline (backend calculations only)
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Build the backend-only recommendation pipeline that feeds C9 without any external AI model.
 
@@ -1941,7 +1941,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C5** — Quiz list and quota
 - [x] **C6** — Save quiz answers
 - [x] **C7** — Mock exam detail
-- [ ] **D1** — Recommendation pipeline (backend calculations only)
+- [x] **D1** — Recommendation pipeline (backend calculations only)
 - [ ] **D2** — Tutor contract depth
 - [ ] **C8** — Tutor history
 - [ ] **C9** — Recommendations endpoint

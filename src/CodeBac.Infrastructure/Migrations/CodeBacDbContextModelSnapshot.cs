@@ -716,7 +716,9 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("LessonId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "LessonId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LEARNING_RECOMMENDATIONS_student_lesson");
 
                     b.ToTable("LEARNING_RECOMMENDATIONS", (string)null);
                 });

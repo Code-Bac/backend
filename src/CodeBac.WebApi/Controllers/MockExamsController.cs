@@ -29,6 +29,7 @@ public class MockExamsController : ControllerBase
     private readonly TimeProvider _timeProvider;
     private readonly IIdempotencyService _idempotency;
     private readonly IPointsService _points;
+    private readonly IRecommendationService _recommendations;
     private readonly ILogger<MockExamsController> _logger;
 
     public MockExamsController(
@@ -37,6 +38,7 @@ public class MockExamsController : ControllerBase
         TimeProvider timeProvider,
         IIdempotencyService idempotency,
         IPointsService points,
+        IRecommendationService recommendations,
         ILogger<MockExamsController> logger)
     {
         _db = db;
@@ -44,6 +46,7 @@ public class MockExamsController : ControllerBase
         _timeProvider = timeProvider;
         _idempotency = idempotency;
         _points = points;
+        _recommendations = recommendations;
         _logger = logger;
     }
 
@@ -602,6 +605,8 @@ public class MockExamsController : ControllerBase
                 finalScore,
                 Math.Max(0, exam.MaxAttempts - consumedAttempts));
         }
+
+        await _recommendations.RefreshRecommendationsAsync(studentId, ct);
 
         return result;
     }

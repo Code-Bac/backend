@@ -41,5 +41,8 @@ public class LearningRecommendationConfiguration : IEntityTypeConfiguration<Lear
             .HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.Lesson).WithMany()
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
+        e.HasIndex(x => new { x.StudentId, x.LessonId })
+            .IsUnique()
+            .HasDatabaseName("UX_LEARNING_RECOMMENDATIONS_student_lesson");
     }
 }

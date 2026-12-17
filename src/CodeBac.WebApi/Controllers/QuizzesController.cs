@@ -29,6 +29,7 @@ public class QuizzesController : ControllerBase
     private readonly TimeProvider _timeProvider;
     private readonly IPointsService _points;
     private readonly IWeakTopicService _weakTopics;
+    private readonly IRecommendationService _recommendations;
     private readonly IIdempotencyService _idempotency;
     private readonly ILogger<QuizzesController> _logger;
 
@@ -39,6 +40,7 @@ public class QuizzesController : ControllerBase
         TimeProvider timeProvider,
         IPointsService points,
         IWeakTopicService weakTopics,
+        IRecommendationService recommendations,
         IIdempotencyService idempotency,
         ILogger<QuizzesController> logger)
     {
@@ -48,6 +50,7 @@ public class QuizzesController : ControllerBase
         _timeProvider = timeProvider;
         _points = points;
         _weakTopics = weakTopics;
+        _recommendations = recommendations;
         _idempotency = idempotency;
         _logger = logger;
     }
@@ -896,6 +899,7 @@ public class QuizzesController : ControllerBase
 
         var attemptsRemaining = Math.Max(0, maxAttempts - consumedAttempts);
         var weakTopics = await _weakTopics.GetWeakTopicsAsync(studentId, ct);
+        await _recommendations.RefreshRecommendationsAsync(studentId, ct);
 
         return result with
         {
