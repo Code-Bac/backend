@@ -174,6 +174,15 @@ public class ReviewController : ControllerBase
             CreatedAt = now
         });
 
+        _db.ContentReindexQueue.Add(new ContentReindexQueue
+        {
+            EntityType = canonicalType,
+            EntityId = revision.EntityId!.Value,
+            RevisionId = revision.Id,
+            Status = "Pending",
+            CreatedAt = now
+        });
+
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 

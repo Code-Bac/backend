@@ -66,6 +66,7 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
     public DbSet<ContentRevision> ContentRevisions => Set<ContentRevision>();
     public DbSet<ContentReview> ContentReviews => Set<ContentReview>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ContentReindexQueue> ContentReindexQueue => Set<ContentReindexQueue>();
 
     // Infrastructure
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();

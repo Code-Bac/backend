@@ -1188,7 +1188,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E11c · Re-index marker
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** On approval, insert a `CONTENT_REINDEX_QUEUE` row for the AI RAG pipeline in the same transaction.
 
@@ -1963,7 +1963,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E10** — Revision numbering and submit
 - [x] **E11a** — Approval for all content types
 - [x] **E11b** — Revision diff
-- [ ] **E11c** — Re-index marker
+- [x] **E11c** — Re-index marker
 - [ ] **E12** — Request-changes and resubmit
 - [ ] **E13** — Audit log read
 - [ ] **E14** — Reviewer administration

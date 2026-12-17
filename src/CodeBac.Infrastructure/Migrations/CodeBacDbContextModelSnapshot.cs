@@ -273,6 +273,57 @@ namespace CodeBac.Infrastructure.Migrations
                     b.ToTable("COMMUNITY_POSTS", (string)null);
                 });
 
+            modelBuilder.Entity("CodeBac.Domain.Entities.ContentReindexQueue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("reindex_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("content_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content_type");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("error_message");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RevisionId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_CONTENT_REINDEX_QUEUE_revision_id");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("IX_CONTENT_REINDEX_QUEUE_status_created_at");
+
+                    b.ToTable("CONTENT_REINDEX_QUEUE", (string)null);
+                });
+
             modelBuilder.Entity("CodeBac.Domain.Entities.ContentReview", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2089,6 +2140,17 @@ namespace CodeBac.Infrastructure.Migrations
                     b.Navigation("Lesson");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CodeBac.Domain.Entities.ContentReindexQueue", b =>
+                {
+                    b.HasOne("CodeBac.Domain.Entities.ContentRevision", "Revision")
+                        .WithMany()
+                        .HasForeignKey("RevisionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Revision");
                 });
 
             modelBuilder.Entity("CodeBac.Domain.Entities.ContentReview", b =>

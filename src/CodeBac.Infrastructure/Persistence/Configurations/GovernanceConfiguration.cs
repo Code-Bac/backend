@@ -57,3 +57,30 @@ public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
     }
 }
+
+public class ContentReindexQueueConfiguration : IEntityTypeConfiguration<ContentReindexQueue>
+{
+    public void Configure(EntityTypeBuilder<ContentReindexQueue> e)
+    {
+        e.ToTable("CONTENT_REINDEX_QUEUE");
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Id).HasColumnName("reindex_id");
+        e.Property(x => x.EntityType).HasColumnName("content_type").IsRequired();
+        e.Property(x => x.EntityId).HasColumnName("content_id");
+        e.Property(x => x.RevisionId).HasColumnName("revision_id");
+        e.Property(x => x.Status).HasColumnName("status").IsRequired().HasDefaultValue("Pending");
+        e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        e.Property(x => x.ProcessedAt).HasColumnName("processed_at");
+        e.Property(x => x.ErrorMessage).HasColumnName("error_message");
+
+        e.HasOne(x => x.Revision).WithMany()
+            .HasForeignKey(x => x.RevisionId).OnDelete(DeleteBehavior.Cascade);
+
+        e.HasIndex(x => x.RevisionId)
+            .IsUnique()
+            .HasDatabaseName("IX_CONTENT_REINDEX_QUEUE_revision_id");
+
+        e.HasIndex(x => new { x.Status, x.CreatedAt })
+            .HasDatabaseName("IX_CONTENT_REINDEX_QUEUE_status_created_at");
+    }
+}
