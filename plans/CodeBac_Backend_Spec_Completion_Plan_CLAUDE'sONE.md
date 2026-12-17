@@ -827,7 +827,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### D2 · Tutor contract depth
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Send the full tutor request and persist the structured response.
 
@@ -1942,7 +1942,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C6** — Save quiz answers
 - [x] **C7** — Mock exam detail
 - [x] **D1** — Recommendation pipeline (backend calculations only)
-- [ ] **D2** — Tutor contract depth
+- [x] **D2** — Tutor contract depth
 - [ ] **C8** — Tutor history
 - [ ] **C9** — Recommendations endpoint
 - [ ] **C10** — Gamification dashboard

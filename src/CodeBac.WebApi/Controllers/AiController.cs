@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
@@ -18,6 +19,7 @@ public class AiController : ControllerBase
     private readonly IAiService _aiService;
     private readonly IWeakTopicService _weakTopics;
     private readonly ICurrentUserService _currentUser;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<AiController> _logger;
 
     public AiController(
@@ -25,26 +27,30 @@ public class AiController : ControllerBase
         IAiService aiService,
         IWeakTopicService weakTopics,
         ICurrentUserService currentUser,
+        TimeProvider timeProvider,
         ILogger<AiController> logger)
     {
         _db = db;
         _aiService = aiService;
         _weakTopics = weakTopics;
         _currentUser = currentUser;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
     // POST /api/v1/ai/tutor
-    // Socratic AI tutor proxy (Task BE-13): assembles the student's weak topics and recent
-    // chat history, dispatches to the FastAI service, and logs the exchange in AI_INTERACTIONS.
+    // Socratic AI tutor proxy (Task BE-13 / D2): assembles the student's weak topics and recent
+    // chat history without any PII, dispatches to codebac-ai, and persists the structured exchange.
     [HttpPost("tutor")]
     public async Task<ActionResult<TutorResponseDto>> AskTutor(
         [FromBody] TutorQueryRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Query))
         {
-            throw new AppException("Query cannot be empty.", "INVALID_QUERY", 400);
+            throw new AppException("Query cannot be empty.", ErrorCodes.InvalidQuery, 400);
         }
+
+        var language = NormalizeLanguage(request.Language);
 
         var studentId = _currentUser.UserId;
         if (studentId == Guid.Empty)
@@ -52,19 +58,43 @@ public class AiController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
-        // Weak topics feed the tutor's Socratic context (Task BE-12 → BE-13 integration).
+        if (request.LessonId.HasValue)
+        {
+            var lessonId = request.LessonId.Value;
+            var lessonExists = await _db.Lessons
+                .AsNoTracking()
+                .WhereActive()
+                .AnyAsync(l => l.Id == lessonId, ct);
+
+            if (!lessonExists)
+            {
+                throw new NotFoundException("Lesson", lessonId);
+            }
+        }
+
+        // Weak topics feed the tutor's Socratic context (Task BE-12 → BE-13 / D2 integration).
         var weakTopics = await _weakTopics.GetWeakTopicsAsync(studentId, ct);
 
-        var recent = await _db.AiInteractions
+        var recentQuery = _db.AiInteractions
             .AsNoTracking()
-            .Where(i => i.StudentId == studentId)
+            .Where(i => i.StudentId == studentId && !i.Prompt.StartsWith("HINT_REQUEST:"));
+
+        if (request.LessonId.HasValue)
+        {
+            var lessonId = request.LessonId.Value;
+            recentQuery = recentQuery.Where(i => i.LessonId == lessonId);
+        }
+
+        var recent = await recentQuery
             .OrderByDescending(i => i.CreatedAt)
+            .ThenByDescending(i => i.Id)
             .Take(10)
-            .Select(i => new { i.Prompt, i.Response, i.CreatedAt })
+            .Select(i => new { i.Prompt, i.Response })
             .ToListAsync(ct);
 
         var history = recent
-            .OrderBy(i => i.CreatedAt)
+            .AsEnumerable()
+            .Reverse()
             .SelectMany(i => new[]
             {
                 new TutorHistoryMessageDto("user", Truncate(i.Prompt, 200)),
@@ -72,22 +102,30 @@ public class AiController : ControllerBase
             })
             .ToList();
 
+        var trimmedQuery = request.Query.Trim();
+
         var tutorResponse = await _aiService.AskTutorAsync(
             new TutorRequestDto(
-                Message: request.Query.Trim(),
+                Message: trimmedQuery,
                 History: history,
                 WeakTopics: weakTopics.Select(t => t.LessonTitleEn).ToList(),
                 LessonId: request.LessonId,
-                Language: "ar"),
+                Language: language),
             ct);
+
+        var sourcesJson = tutorResponse.Sources.Count > 0
+            ? JsonSerializer.Serialize(tutorResponse.Sources, CodeBacJsonOptions.Default)
+            : null;
 
         _db.AiInteractions.Add(new AiInteraction
         {
             StudentId = studentId,
             LessonId = request.LessonId,
-            Prompt = request.Query.Trim(),
+            Prompt = trimmedQuery,
             Response = tutorResponse.Answer,
-            CreatedAt = DateTime.UtcNow
+            SourcesJson = sourcesJson,
+            OutOfScope = tutorResponse.OutOfScope,
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
         });
         await _db.SaveChangesAsync(ct);
 
@@ -100,6 +138,27 @@ public class AiController : ControllerBase
             citations,
             tutorResponse.Sources,
             tutorResponse.OutOfScope));
+    }
+
+    private static string NormalizeLanguage(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            return "ar";
+        }
+
+        var normalized = language.Trim().ToLowerInvariant();
+        if (normalized is not ("ar" or "en"))
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>
+                {
+                    ["language"] = ["Language must be 'ar' or 'en'."]
+                });
+        }
+
+        return normalized;
     }
 
     private static string Truncate(string value, int maxLength) =>

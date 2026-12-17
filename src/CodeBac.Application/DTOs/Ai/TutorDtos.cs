@@ -3,10 +3,10 @@ using System.Text.Json.Serialization;
 namespace CodeBac.Application.DTOs.Ai;
 
 /// <summary>
-/// Body of <c>POST /api/v1/ai/tutor</c> (Task BE-13). <c>LessonId</c> optionally scopes the
-/// question to a lesson; when omitted the tutor answers with platform-wide context.
+/// Body of <c>POST /api/v1/ai/tutor</c> (Task BE-13 / D2). <c>LessonId</c> optionally scopes the
+/// question to a lesson; <c>Language</c> accepts <c>"ar"</c> (default) or <c>"en"</c>.
 /// </summary>
-public record TutorQueryRequest(string Query, Guid? LessonId);
+public record TutorQueryRequest(string Query, Guid? LessonId = null, string? Language = null);
 
 /// <summary>
 /// Response of <c>POST /api/v1/ai/tutor</c> and <see cref="Interfaces.IAiService.AskTutorAsync"/>.

@@ -5112,6 +5112,10 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "language": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

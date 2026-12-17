@@ -8,6 +8,8 @@ public class AiInteraction : BaseEntity
     public Guid? LessonId { get; set; }
     public string Prompt { get; set; } = string.Empty;
     public string Response { get; set; } = string.Empty;
+    public string? SourcesJson { get; set; }
+    public bool OutOfScope { get; set; }
 
     // Navigation
     public User Student { get; set; } = null!;

@@ -38,6 +38,12 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("lesson_id");
 
+                    b.Property<bool>("OutOfScope")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("out_of_scope");
+
                     b.Property<string>("Prompt")
                         .IsRequired()
                         .HasColumnType("text")
@@ -48,6 +54,10 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("response");
 
+                    b.Property<string>("SourcesJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sources_json");
+
                     b.Property<Guid>("StudentId")
                         .HasColumnType("uuid")
                         .HasColumnName("student_id");
@@ -56,7 +66,8 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("LessonId");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("StudentId", "CreatedAt")
+                        .HasDatabaseName("IX_AI_INTERACTIONS_student_created");
 
                     b.ToTable("AI_INTERACTIONS", (string)null);
                 });
