@@ -124,6 +124,22 @@ public sealed class ResourceDescriptor : IContentTypeDescriptor
     public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.RestoreAsync(db.LearningResources, entityId, ct);
 
+    public async Task<string?> GetPublishedSnapshotJsonAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default)
+    {
+        var item = await db.LearningResources.AsNoTracking()
+            .Where(r => r.Id == entityId && !r.IsDeleted && !r.Lesson.IsDeleted && !r.Lesson.Unit.IsDeleted && !r.Lesson.Unit.Subject.IsDeleted)
+            .Select(r => new
+            {
+                r.LessonId,
+                r.ResourceType,
+                r.Url,
+                r.Title
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
+    }
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

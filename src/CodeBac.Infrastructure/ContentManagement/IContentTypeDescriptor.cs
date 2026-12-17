@@ -90,4 +90,13 @@ public interface IContentTypeDescriptor
         CodeBacDbContext db,
         Guid entityId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Serializes the active live entity as a camelCase JSON snapshot for revision diff computation,
+    /// or returns <c>null</c> if the entity is missing or inactive.
+    /// </summary>
+    Task<string?> GetPublishedSnapshotJsonAsync(
+        CodeBacDbContext db,
+        Guid entityId,
+        CancellationToken ct = default);
 }

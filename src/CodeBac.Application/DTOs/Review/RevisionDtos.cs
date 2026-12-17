@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodeBac.Domain.Enums;
 
 namespace CodeBac.Application.DTOs.Review;
@@ -12,7 +13,14 @@ public record RevisionSummaryDto(
     DateTime CreatedAt,
     int RevisionNumber = 1);
 
-/// <summary>Full revision detail with the raw JSON snapshot and review history.</summary>
+/// <summary>Field-level change between a published entity and a proposed revision snapshot.</summary>
+public record RevisionFieldDiffDto(
+    string Field,
+    string ChangeType,
+    JsonElement? Before,
+    JsonElement? After);
+
+/// <summary>Full revision detail with the raw JSON snapshot, review history, and field-level diff.</summary>
 public record RevisionDetailDto(
     Guid RevisionId,
     string EntityType,
@@ -22,7 +30,8 @@ public record RevisionDetailDto(
     string ContentSnapshot,
     DateTime CreatedAt,
     IReadOnlyList<RevisionReviewDto> Reviews,
-    int RevisionNumber = 1);
+    int RevisionNumber = 1,
+    IReadOnlyList<RevisionFieldDiffDto>? Diff = null);
 
 public record RevisionReviewDto(
     Guid ReviewerId,

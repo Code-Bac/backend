@@ -105,6 +105,21 @@ public sealed class SubjectDescriptor : IContentTypeDescriptor
     public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.RestoreAsync(db.Subjects, entityId, ct);
 
+    public async Task<string?> GetPublishedSnapshotJsonAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default)
+    {
+        var item = await db.Subjects.AsNoTracking()
+            .Where(s => s.Id == entityId && !s.IsDeleted)
+            .Select(s => new
+            {
+                s.TitleAr,
+                s.TitleEn,
+                s.Description
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
+    }
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

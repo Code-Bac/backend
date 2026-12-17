@@ -183,4 +183,24 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
 
     public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.RestoreAsync(db.Lessons, entityId, ct);
+
+    public async Task<string?> GetPublishedSnapshotJsonAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default)
+    {
+        var item = await db.Lessons.AsNoTracking()
+            .WhereActive()
+            .Where(l => l.Id == entityId)
+            .Select(l => new
+            {
+                l.UnitId,
+                l.TitleAr,
+                l.TitleEn,
+                l.Content,
+                l.TextbookReference,
+                l.EstimatedDuration,
+                l.OrderIndex
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
+    }
 }

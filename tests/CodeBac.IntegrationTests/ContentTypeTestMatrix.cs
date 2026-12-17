@@ -192,6 +192,36 @@ internal static class ContentTypeTestMatrix
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
     };
 
+    public static object BuildDiffUpdatePayload(string type, string createToken, string updateToken) => type switch
+    {
+        "subject" => new { titleAr = $"مادة {createToken}", titleEn = $"Updated Subject {updateToken}" },
+        "unit" => new { titleAr = $"وحدة {createToken}", titleEn = $"Updated Unit {updateToken}" },
+        "lesson" => new { titleAr = $"درس {createToken}", titleEn = $"Updated Lesson {updateToken}" },
+        "glossary" => new { termAr = $"مصطلح {createToken}", termEn = $"Updated Term {updateToken}" },
+        "resource" => new { resourceType = "Article", title = $"Updated Resource {updateToken}" },
+        "summary" => new { scope = "Lesson", content = $"Updated Summary {updateToken}" },
+        "question" => new { questionType = "MultipleChoice", questionText = $"Updated Question {updateToken}?" },
+        "exercise" => new { orderIndex = 1, title = $"Updated Exercise {updateToken}" },
+        "quiz" => new { maxAttempts = 3, title = $"Updated Quiz {updateToken}" },
+        "mock-exam" => new { durationMinutes = 45, title = $"Updated Exam {updateToken}" },
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
+    };
+
+    public static (string Field, string ExpectedBefore) ExpectedDiffChangedField(string type, string createToken) => type switch
+    {
+        "subject" => ("titleEn", $"Subject {createToken}"),
+        "unit" => ("titleEn", $"Unit {createToken}"),
+        "lesson" => ("titleEn", $"Lesson {createToken}"),
+        "glossary" => ("termEn", $"Term {createToken}"),
+        "resource" => ("title", $"Resource {createToken}"),
+        "summary" => ("content", $"Summary {createToken}"),
+        "question" => ("questionText", $"Question {createToken}?"),
+        "exercise" => ("title", $"Exercise {createToken}"),
+        "quiz" => ("title", $"Quiz {createToken}"),
+        "mock-exam" => ("title", $"Exam {createToken}"),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
+    };
+
     public static async Task<string?> ReadLiveHeadlineAsync(CodeBacDbContext db, string type, Guid id) => type switch
     {
         "subject" => await db.Subjects.AsNoTracking().Where(x => x.Id == id).Select(x => x.TitleEn).SingleAsync(),

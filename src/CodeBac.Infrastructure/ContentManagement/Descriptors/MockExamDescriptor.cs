@@ -190,6 +190,28 @@ public sealed class MockExamDescriptor : IContentTypeDescriptor
     public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.RestoreAsync(db.MockExams, entityId, ct);
 
+    public async Task<string?> GetPublishedSnapshotJsonAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default)
+    {
+        var item = await db.MockExams.AsNoTracking()
+            .WhereActive()
+            .Where(m => m.Id == entityId)
+            .Select(m => new
+            {
+                m.SubjectId,
+                m.Title,
+                m.DurationMinutes,
+                m.MaxAttempts,
+                m.ScorePolicy,
+                QuestionIds = m.Questions
+                    .OrderBy(mq => mq.OrderIndex)
+                    .Select(mq => mq.QuestionId)
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
+    }
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

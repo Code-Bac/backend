@@ -9,6 +9,11 @@ namespace CodeBac.Infrastructure.ContentManagement.Descriptors;
 /// </summary>
 internal static class SoftDeletableDescriptorHelper
 {
+    private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
+
+    public static string SerializeSnapshot<T>(T value) =>
+        JsonSerializer.Serialize(value, SnapshotOptions);
+
     public static IQueryable<TEntity> FilterLive<TEntity>(
         IQueryable<TEntity> source,
         bool includePublished,

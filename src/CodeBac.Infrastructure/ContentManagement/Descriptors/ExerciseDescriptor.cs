@@ -177,6 +177,37 @@ public sealed class ExerciseDescriptor : IContentTypeDescriptor
     public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.RestoreAsync(db.Exercises, entityId, ct);
 
+    public async Task<string?> GetPublishedSnapshotJsonAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default)
+    {
+        var item = await db.Exercises.AsNoTracking()
+            .WhereActive()
+            .Where(e => e.Id == entityId)
+            .Select(e => new
+            {
+                e.LessonId,
+                e.Title,
+                e.Description,
+                e.StarterCode,
+                e.SolutionCode,
+                e.Difficulty,
+                e.OrderIndex,
+                TestCases = e.TestCases
+                    .OrderBy(tc => tc.OrderIndex)
+                    .ThenBy(tc => tc.Id)
+                    .Select(tc => new
+                    {
+                        tc.Input,
+                        tc.ExpectedOutput,
+                        tc.IsHidden,
+                        tc.OrderIndex
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
+    }
+
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedTestCase>? TestCases) ValidateAndParse(
         string? snapshotJson,
         bool isCreate)

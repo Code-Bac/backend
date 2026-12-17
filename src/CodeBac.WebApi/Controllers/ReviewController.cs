@@ -80,6 +80,14 @@ public class ReviewController : ControllerBase
             throw new NotFoundException("Revision", id);
         }
 
+        string? publishedSnapshot = null;
+        if (revision.EntityId.HasValue && _registry.TryResolve(revision.EntityType, out var descriptor) && descriptor is not null)
+        {
+            publishedSnapshot = await descriptor.GetPublishedSnapshotJsonAsync(_db, revision.EntityId.Value, ct);
+        }
+
+        var diff = RevisionDiffBuilder.BuildDiff(publishedSnapshot, revision.ContentSnapshot);
+
         return Ok(new RevisionDetailDto(
             revision.Id,
             revision.EntityType,
@@ -92,7 +100,8 @@ public class ReviewController : ControllerBase
                 .OrderBy(rv => rv.ReviewedAt)
                 .Select(rv => new RevisionReviewDto(rv.ReviewerId, rv.Decision, rv.Comments, rv.ReviewedAt))
                 .ToList(),
-            revision.RevisionNumber));
+            revision.RevisionNumber,
+            diff));
     }
 
     // POST /api/v1/review/revisions/{id}/approve

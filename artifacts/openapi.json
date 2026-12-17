@@ -5655,7 +5655,30 @@
           "revisionNumber": {
             "type": "integer",
             "format": "int32"
+          },
+          "diff": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionFieldDiffDto"
+            },
+            "nullable": true
           }
+        },
+        "additionalProperties": false
+      },
+      "RevisionFieldDiffDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "nullable": true
+          },
+          "changeType": {
+            "type": "string",
+            "nullable": true
+          },
+          "before": { },
+          "after": { }
         },
         "additionalProperties": false
       },

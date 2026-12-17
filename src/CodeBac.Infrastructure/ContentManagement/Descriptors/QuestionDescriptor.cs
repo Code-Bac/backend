@@ -152,6 +152,34 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
     public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.RestoreAsync(db.Questions, entityId, ct);
 
+    public async Task<string?> GetPublishedSnapshotJsonAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default)
+    {
+        var item = await db.Questions.AsNoTracking()
+            .WhereActive()
+            .Where(q => q.Id == entityId)
+            .Select(q => new
+            {
+                q.LessonId,
+                q.QuestionText,
+                q.QuestionType,
+                q.Difficulty,
+                q.Explanation,
+                q.TextbookReference,
+                Options = q.Options
+                    .OrderBy(o => o.CreatedAt)
+                    .ThenBy(o => o.Id)
+                    .Select(o => new
+                    {
+                        o.OptionText,
+                        o.IsCorrect
+                    })
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
+    }
+
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedOption>? Options) ValidateAndParse(
         string? snapshotJson,
         bool isCreate)

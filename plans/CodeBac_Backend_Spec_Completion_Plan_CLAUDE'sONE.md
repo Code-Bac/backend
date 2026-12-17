@@ -1172,7 +1172,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E11b · Revision diff
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** `GET /review/revisions/{id}` returns a diff against the published version; a new item shows every field as added.
 
@@ -1962,7 +1962,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E9** — Admin content restore
 - [x] **E10** — Revision numbering and submit
 - [x] **E11a** — Approval for all content types
-- [ ] **E11b** — Revision diff
+- [x] **E11b** — Revision diff
 - [ ] **E11c** — Re-index marker
 - [ ] **E12** — Request-changes and resubmit
 - [ ] **E13** — Audit log read
