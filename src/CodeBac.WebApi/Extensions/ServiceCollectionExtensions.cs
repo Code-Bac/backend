@@ -4,6 +4,8 @@ using System.Text;
 using System.Threading.RateLimiting;
 using CodeBac.Application.Common;
 using CodeBac.Application.Options;
+using CodeBac.Infrastructure.ContentManagement;
+using CodeBac.Infrastructure.ContentManagement.Descriptors;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using CodeBac.WebApi.Middleware;
@@ -131,6 +133,14 @@ public static class ServiceCollectionExtensions
 
         services.AddSingleton<ParentLinkingRateLimiter>();
         services.AddScoped<ParentLinkingRateLimitFilter>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddContentManagement(this IServiceCollection services)
+    {
+        services.AddSingleton<IContentTypeDescriptor, LessonDescriptor>();
+        services.AddSingleton<IContentTypeRegistry, ContentTypeRegistry>();
 
         return services;
     }

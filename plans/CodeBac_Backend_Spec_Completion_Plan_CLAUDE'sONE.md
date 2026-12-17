@@ -985,7 +985,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E1 · Content type registry and lesson descriptor
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Create the content-type registry and the lesson descriptor as the reference implementation.
 
@@ -1951,7 +1951,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C13** — Unified search
 - [x] **C14** — Progress overview
 - [x] **C15** — Parent dashboard alias
-- [ ] **E1** — Content type registry and lesson descriptor
+- [x] **E1** — Content type registry and lesson descriptor
 - [ ] **E2** — Descriptors: subjects, units, glossary
 - [ ] **E3** — Descriptors: resources, summaries, questions
 - [ ] **E4** — Descriptors: exercises, quizzes, mock exams

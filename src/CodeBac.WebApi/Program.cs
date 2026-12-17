@@ -69,6 +69,7 @@ builder.Services.AddRunnerOptions(builder.Configuration);
 builder.Services.AddIdempotencyOptions(builder.Configuration);
 builder.Services.AddAiServiceOptions(builder.Configuration);
 builder.Services.AddParentLinkingOptions(builder.Configuration);
+builder.Services.AddContentManagement();
 
 // ── Services ───────────────────────────────────────────────────────
 builder.Services.AddHttpContextAccessor();
