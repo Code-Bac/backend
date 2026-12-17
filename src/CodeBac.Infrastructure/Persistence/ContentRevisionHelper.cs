@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.Infrastructure.Persistence;
@@ -28,9 +29,10 @@ public static class ContentRevisionHelper
         var normalized = entityType?.Trim().ToLowerInvariant() ?? string.Empty;
         return normalized switch
         {
-            "lesson" or "exercise" or "question" => normalized,
+            "subject" or "unit" or "lesson" or "glossary" or "resource" or "summary"
+                or "question" or "exercise" or "quiz" or "mock-exam" => normalized,
             _ => throw new ConflictException(
-                $"Unsupported entity type '{entityType}'. Supported: lesson, exercise, question.",
+                $"Unsupported entity type '{entityType}'. Supported: subject, unit, lesson, glossary, resource, summary, question, exercise, quiz, mock-exam.",
                 ErrorCodes.UnsupportedEntityType)
         };
     }
@@ -114,13 +116,17 @@ public static class ContentRevisionHelper
         CodeBacDbContext db,
         string contentType,
         Guid? contentId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? excludeRevisionId = null)
     {
         var normalizedType = NormalizeEntityType(contentType);
         await AcquireContentLockAsync(db, normalizedType, contentId, ct);
 
         var maxRevision = await db.ContentRevisions
-            .Where(r => r.EntityType == normalizedType && r.EntityId == contentId)
+            .Where(r => r.EntityType == normalizedType
+                        && r.EntityId == contentId
+                        && r.Status != RevisionStatus.Draft
+                        && (!excludeRevisionId.HasValue || r.Id != excludeRevisionId.Value))
             .Select(r => (int?)r.RevisionNumber)
             .MaxAsync(ct) ?? 0;
 

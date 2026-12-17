@@ -181,6 +181,9 @@ public sealed class MockExamDescriptor : IContentTypeDescriptor
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "title");
 
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.MockExams.AsNoTracking().WhereActive().AnyAsync(m => m.Id == entityId, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

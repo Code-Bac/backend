@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Review;
@@ -177,15 +178,78 @@ public partial class AdminController
         };
 
         _db.ContentRevisions.Add(revision);
+        AddRevisionAuditLog(adminId, "CONTENT_REVISION_CREATED", revision, descriptor.CanonicalType, now);
+
+        await _db.SaveChangesAsync(ct);
+
+        return StatusCode(StatusCodes.Status201Created, ToRevisionSummaryDto(revision));
+    }
+
+    // PUT /api/v1/admin/content/{type}/{id}?draft=false
+    // Validates the update snapshot against an active target entity and stores a revision only; live row stays unchanged until approval.
+    [HttpPut("content/{type}/{id:guid}")]
+    [Authorize(Roles = "admin")]
+    public async Task<ActionResult<RevisionSummaryDto>> UpdateAdminContent(
+        string type,
+        Guid id,
+        [FromBody] JsonElement body,
+        [FromQuery] bool draft = false,
+        CancellationToken ct = default)
+    {
+        var descriptor = _registry.Resolve(type);
+        var snapshotJson = ExtractSnapshotJson(body);
+        descriptor.ValidateSnapshot(snapshotJson, isCreate: false);
+
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var status = draft ? RevisionStatus.Draft : RevisionStatus.PendingReview;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+        if (!await descriptor.ExistsActiveAsync(_db, id, ct))
+        {
+            throw new NotFoundException(descriptor.CanonicalType, id);
+        }
+
+        var revisionNumber = draft
+            ? 1
+            : await ContentRevisionHelper.AllocateNextRevisionNumberAsync(_db, descriptor.CanonicalType, id, ct);
+
+        var revision = new ContentRevision
+        {
+            EntityType = descriptor.CanonicalType,
+            EntityId = id,
+            RevisionNumber = revisionNumber,
+            ContentSnapshot = snapshotJson,
+            AuthorId = adminId,
+            Status = status,
+            CreatedAt = now
+        };
+
+        _db.ContentRevisions.Add(revision);
+        AddRevisionAuditLog(adminId, "CONTENT_REVISION_UPDATED", revision, descriptor.CanonicalType, now);
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return StatusCode(StatusCodes.Status201Created, ToRevisionSummaryDto(revision));
+    }
+
+    private void AddRevisionAuditLog(
+        Guid adminId,
+        string action,
+        ContentRevision revision,
+        string entityType,
+        DateTime now) =>
         _db.AuditLogs.Add(new AuditLog
         {
             UserId = adminId,
-            Action = "CONTENT_REVISION_CREATED",
+            Action = action,
             Details = JsonSerializer.Serialize(new
             {
                 revisionId = revision.Id,
-                entityType = descriptor.CanonicalType,
-                entityId = (Guid?)null,
+                entityType,
+                entityId = revision.EntityId,
                 status = revision.Status.ToString(),
                 revisionNumber = revision.RevisionNumber,
                 correlationId = CorrelationContext.Current
@@ -193,17 +257,15 @@ public partial class AdminController
             CreatedAt = now
         });
 
-        await _db.SaveChangesAsync(ct);
-
-        return StatusCode(StatusCodes.Status201Created, new RevisionSummaryDto(
+    private static RevisionSummaryDto ToRevisionSummaryDto(ContentRevision revision) =>
+        new(
             revision.Id,
             revision.EntityType,
             revision.EntityId,
             revision.Status.ToString(),
             revision.AuthorId,
             revision.CreatedAt,
-            revision.RevisionNumber));
-    }
+            revision.RevisionNumber);
 
     private Guid RequireAdmin()
     {

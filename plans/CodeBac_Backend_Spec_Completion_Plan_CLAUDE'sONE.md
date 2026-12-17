@@ -1086,7 +1086,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E7 · Admin content update
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `PUT /admin/content/{type}/{id}` that creates a pending revision with `content_id = id` while the published row stays unchanged.
 
@@ -1957,7 +1957,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E4** — Descriptors: exercises, quizzes, mock exams
 - [x] **E5** — Admin content read
 - [x] **E6** — Admin content create
-- [ ] **E7** — Admin content update
+- [x] **E7** — Admin content update
 - [ ] **E8** — Admin content soft delete
 - [ ] **E9** — Admin content restore
 - [ ] **E10** — Revision numbering and submit

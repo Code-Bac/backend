@@ -168,6 +168,9 @@ public sealed class ExerciseDescriptor : IContentTypeDescriptor
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "title");
 
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.Exercises.AsNoTracking().WhereActive().AnyAsync(e => e.Id == entityId, ct);
+
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedTestCase>? TestCases) ValidateAndParse(
         string? snapshotJson,
         bool isCreate)

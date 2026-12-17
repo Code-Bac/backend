@@ -107,6 +107,10 @@ public sealed class SummaryDescriptor : IContentTypeDescriptor
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "content", "scope");
 
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.Summaries.AsNoTracking()
+            .AnyAsync(s => s.Id == entityId && !s.IsDeleted && !s.Lesson.IsDeleted && !s.Lesson.Unit.IsDeleted && !s.Lesson.Unit.Subject.IsDeleted, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

@@ -174,4 +174,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
 
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "titleEn", "titleAr");
+
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.Lessons.AsNoTracking().WhereActive().AnyAsync(l => l.Id == entityId, ct);
 }

@@ -158,6 +158,9 @@ public sealed class GlossaryDescriptor : IContentTypeDescriptor
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "termEn", "termAr");
 
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.GlossaryTerms.AsNoTracking().AnyAsync(g => g.Id == entityId && !g.IsDeleted, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

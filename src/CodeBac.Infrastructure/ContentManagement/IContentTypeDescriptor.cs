@@ -50,4 +50,12 @@ public interface IContentTypeDescriptor
     /// Extracts a human-readable display title from a revision JSON snapshot.
     /// </summary>
     string ExtractSnapshotTitle(string snapshotJson);
+
+    /// <summary>
+    /// Returns whether an active (non-soft-deleted, with active ancestors) live entity exists for <paramref name="entityId"/>.
+    /// </summary>
+    Task<bool> ExistsActiveAsync(
+        CodeBacDbContext db,
+        Guid entityId,
+        CancellationToken ct = default);
 }

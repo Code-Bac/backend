@@ -143,6 +143,9 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "questionText");
 
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.Questions.AsNoTracking().WhereActive().AnyAsync(q => q.Id == entityId, ct);
+
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedOption>? Options) ValidateAndParse(
         string? snapshotJson,
         bool isCreate)

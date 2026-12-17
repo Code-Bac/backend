@@ -114,6 +114,10 @@ public sealed class ResourceDescriptor : IContentTypeDescriptor
     public string ExtractSnapshotTitle(string snapshotJson) =>
         SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "title", "url", "resourceType");
 
+    public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        db.LearningResources.AsNoTracking()
+            .AnyAsync(r => r.Id == entityId && !r.IsDeleted && !r.Lesson.IsDeleted && !r.Lesson.Unit.IsDeleted && !r.Lesson.Unit.Subject.IsDeleted, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);
