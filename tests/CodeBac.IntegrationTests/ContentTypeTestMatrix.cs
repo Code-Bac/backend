@@ -222,6 +222,9 @@ internal static class ContentTypeTestMatrix
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
     };
 
+    public static string ExpectedCreateHeadline(string type, string createToken) =>
+        ExpectedDiffChangedField(type, createToken).ExpectedBefore;
+
     public static async Task<string?> ReadLiveHeadlineAsync(CodeBacDbContext db, string type, Guid id) => type switch
     {
         "subject" => await db.Subjects.AsNoTracking().Where(x => x.Id == id).Select(x => x.TitleEn).SingleAsync(),

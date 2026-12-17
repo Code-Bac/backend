@@ -193,17 +193,49 @@ public class ReviewController : ControllerBase
         return NoContent();
     }
 
-    // POST /api/v1/review/revisions/{id}/reject
+    // POST /api/v1/review/revisions/{id}/request-changes
+    [HttpPost("revisions/{id:guid}/request-changes")]
+    public Task<IActionResult> RequestChanges(
+        Guid id,
+        [FromBody] RejectRevisionRequest? request,
+        CancellationToken ct) =>
+        RecordRevisionFeedbackAsync(
+            id,
+            request,
+            RevisionStatus.ChangesRequested,
+            ReviewDecision.NeedsRevision,
+            "REVISION_CHANGES_REQUESTED",
+            ct);
+
+    // POST /api/v1/review/revisions/{id}/reject (legacy alias)
     [HttpPost("revisions/{id:guid}/reject")]
-    public async Task<IActionResult> RejectRevision(Guid id, [FromBody] RejectRevisionRequest request, CancellationToken ct)
+    public Task<IActionResult> RejectRevision(
+        Guid id,
+        [FromBody] RejectRevisionRequest? request,
+        CancellationToken ct) =>
+        RecordRevisionFeedbackAsync(
+            id,
+            request,
+            RevisionStatus.Rejected,
+            ReviewDecision.Rejected,
+            "REVISION_REJECTED",
+            ct);
+
+    private async Task<IActionResult> RecordRevisionFeedbackAsync(
+        Guid id,
+        RejectRevisionRequest? request,
+        RevisionStatus targetStatus,
+        ReviewDecision decision,
+        string auditAction,
+        CancellationToken ct)
     {
         if (request is null || string.IsNullOrWhiteSpace(request.Comments))
         {
-            throw new AppException("Rejection comments are required.", "COMMENTS_REQUIRED", 400);
+            throw new AppException("Review comments are required.", ErrorCodes.CommentsRequired, StatusCodes.Status400BadRequest);
         }
 
         var reviewerId = RequireReviewer();
-        var now = DateTime.UtcNow;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         await _db.Database.ExecuteSqlInterpolatedAsync(
@@ -220,17 +252,17 @@ public class ReviewController : ControllerBase
         if (revision.Status != RevisionStatus.PendingReview)
         {
             throw new ConflictException(
-                $"Only pending revisions can be rejected (current status: {revision.Status}).",
-                "REVISION_NOT_PENDING");
+                $"Only pending revisions can receive review feedback (current status: {revision.Status}).",
+                ErrorCodes.RevisionNotPending);
         }
 
-        revision.Status = RevisionStatus.Rejected;
+        revision.Status = targetStatus;
 
         _db.ContentReviews.Add(new ContentReview
         {
             RevisionId = revision.Id,
             ReviewerId = reviewerId,
-            Decision = ReviewDecision.Rejected,
+            Decision = decision,
             Comments = request.Comments.Trim(),
             ReviewedAt = now
         });
@@ -238,8 +270,16 @@ public class ReviewController : ControllerBase
         _db.AuditLogs.Add(new AuditLog
         {
             UserId = reviewerId,
-            Action = "REVISION_REJECTED",
-            Details = $"revision={revision.Id}; entity={revision.EntityType}:{revision.EntityId}",
+            Action = auditAction,
+            Details = JsonSerializer.Serialize(new
+            {
+                revisionId = revision.Id,
+                entityType = revision.EntityType,
+                entityId = revision.EntityId,
+                status = revision.Status.ToString(),
+                revisionNumber = revision.RevisionNumber,
+                correlationId = CorrelationContext.Current
+            }, AuditJsonOptions),
             CreatedAt = now
         });
 

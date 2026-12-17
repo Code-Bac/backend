@@ -1204,7 +1204,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E12 · Request-changes and resubmit
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Rename `POST /review/revisions/{id}/reject` to `/request-changes` (keep the old route as an alias) and require a comment. Add `PUT /admin/revisions/{id}` for resubmission only when changes were requested.
 
@@ -1964,7 +1964,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E11a** — Approval for all content types
 - [x] **E11b** — Revision diff
 - [x] **E11c** — Re-index marker
-- [ ] **E12** — Request-changes and resubmit
+- [x] **E12** — Request-changes and resubmit
 - [ ] **E13** — Audit log read
 - [ ] **E14** — Reviewer administration
 - [ ] **E15** — Admin transactionality and concurrency

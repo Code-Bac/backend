@@ -41,7 +41,7 @@ public record RevisionReviewDto(
 
 public record ApproveRevisionRequest(string? Comments);
 
-public record RejectRevisionRequest(string Comments);
+public record RejectRevisionRequest(string? Comments);
 
 /// <summary>Snapshot payload submitted for admin content creation/update.</summary>
 public record ContentSnapshotRequest(System.Text.Json.JsonElement Snapshot);

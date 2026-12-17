@@ -5,5 +5,6 @@ public enum RevisionStatus
     Draft,
     PendingReview,
     Approved,
-    Rejected
+    Rejected,
+    ChangesRequested
 }

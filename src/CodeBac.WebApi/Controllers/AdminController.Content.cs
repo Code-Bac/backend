@@ -385,6 +385,64 @@ public partial class AdminController
         return Ok(ToRevisionSummaryDto(revision));
     }
 
+    // PUT /api/v1/admin/revisions/{id}
+    // Revalidates and resubmits an author-owned revision in ChangesRequested state back to PendingReview.
+    [HttpPut("revisions/{id:guid}")]
+    [Authorize(Roles = "admin")]
+    public async Task<ActionResult<RevisionSummaryDto>> ResubmitRevision(
+        Guid id,
+        [FromBody] JsonElement body,
+        CancellationToken ct = default)
+    {
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var snapshotJson = ExtractSnapshotJson(body);
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('rev-submit:' || {id}));", ct);
+
+        var revision = await _db.ContentRevisions
+            .FirstOrDefaultAsync(r => r.Id == id, ct);
+
+        if (revision is null)
+        {
+            throw new NotFoundException("Revision", id);
+        }
+
+        if (revision.AuthorId != adminId)
+        {
+            throw new ForbiddenException("Only the revision author can resubmit this revision.");
+        }
+
+        if (revision.Status != RevisionStatus.ChangesRequested)
+        {
+            throw new ConflictException(
+                $"Only revisions with changes requested can be resubmitted (current status: {revision.Status}).",
+                ErrorCodes.RevisionNotPending);
+        }
+
+        ContentRevisionHelper.EnsureValidEntityId(revision.EntityId);
+        var descriptor = _registry.Resolve(revision.EntityType);
+        descriptor.ValidateSnapshot(snapshotJson, isCreate: revision.EntityId is null);
+
+        if (revision.EntityId.HasValue && !await descriptor.ExistsActiveAsync(_db, revision.EntityId.Value, ct))
+        {
+            throw new NotFoundException(descriptor.CanonicalType, revision.EntityId.Value);
+        }
+
+        revision.ContentSnapshot = snapshotJson;
+        revision.EntityType = descriptor.CanonicalType;
+        revision.Status = RevisionStatus.PendingReview;
+
+        AddRevisionAuditLog(adminId, "REVISION_RESUBMITTED", revision, descriptor.CanonicalType, now);
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return Ok(ToRevisionSummaryDto(revision));
+    }
+
     private void AddRevisionAuditLog(
         Guid adminId,
         string action,
