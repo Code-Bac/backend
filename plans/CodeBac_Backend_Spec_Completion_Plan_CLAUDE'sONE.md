@@ -1070,7 +1070,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E6 · Admin content create
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `POST /admin/content/{type}` that validates the snapshot and creates a **pending revision only** with `content_id = NULL`. No live row is created.
 
@@ -1956,7 +1956,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E3** — Descriptors: resources, summaries, questions
 - [x] **E4** — Descriptors: exercises, quizzes, mock exams
 - [x] **E5** — Admin content read
-- [ ] **E6** — Admin content create
+- [x] **E6** — Admin content create
 - [ ] **E7** — Admin content update
 - [ ] **E8** — Admin content soft delete
 - [ ] **E9** — Admin content restore

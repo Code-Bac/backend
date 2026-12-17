@@ -1,5 +1,7 @@
+using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Review;
+using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.ContentManagement;
 using CodeBac.Infrastructure.Persistence;
@@ -143,6 +145,116 @@ public partial class AdminController
             Page = page,
             PageSize = pageSize
         });
+    }
+
+    // POST /api/v1/admin/content/{type}?draft=false
+    // Validates the snapshot and creates a revision only (EntityId = null); no live row is created before approval.
+    [HttpPost("content/{type}")]
+    [Authorize(Roles = "admin")]
+    public async Task<ActionResult<RevisionSummaryDto>> CreateAdminContent(
+        string type,
+        [FromBody] JsonElement body,
+        [FromQuery] bool draft = false,
+        CancellationToken ct = default)
+    {
+        var descriptor = _registry.Resolve(type);
+        var snapshotJson = ExtractSnapshotJson(body);
+        descriptor.ValidateSnapshot(snapshotJson, isCreate: true);
+
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var status = draft ? RevisionStatus.Draft : RevisionStatus.PendingReview;
+
+        var revision = new ContentRevision
+        {
+            EntityType = descriptor.CanonicalType,
+            EntityId = null,
+            RevisionNumber = 1,
+            ContentSnapshot = snapshotJson,
+            AuthorId = adminId,
+            Status = status,
+            CreatedAt = now
+        };
+
+        _db.ContentRevisions.Add(revision);
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "CONTENT_REVISION_CREATED",
+            Details = JsonSerializer.Serialize(new
+            {
+                revisionId = revision.Id,
+                entityType = descriptor.CanonicalType,
+                entityId = (Guid?)null,
+                status = revision.Status.ToString(),
+                revisionNumber = revision.RevisionNumber,
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = now
+        });
+
+        await _db.SaveChangesAsync(ct);
+
+        return StatusCode(StatusCodes.Status201Created, new RevisionSummaryDto(
+            revision.Id,
+            revision.EntityType,
+            revision.EntityId,
+            revision.Status.ToString(),
+            revision.AuthorId,
+            revision.CreatedAt,
+            revision.RevisionNumber));
+    }
+
+    private Guid RequireAdmin()
+    {
+        if (!_currentUser.IsAuthenticated || _currentUser.UserId == Guid.Empty)
+        {
+            throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
+        }
+
+        return _currentUser.UserId;
+    }
+
+    private static string ExtractSnapshotJson(JsonElement body)
+    {
+        if (body.ValueKind != JsonValueKind.Object)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["snapshot"] = ["Request body must be a JSON object."]
+                },
+                ErrorCodes.ValidationError);
+        }
+
+        var propertyCount = 0;
+        foreach (var _ in body.EnumerateObject())
+        {
+            propertyCount++;
+            if (propertyCount > 1)
+            {
+                break;
+            }
+        }
+
+        if (propertyCount == 1 && body.TryGetProperty("snapshot", out var inner))
+        {
+            if (inner.ValueKind != JsonValueKind.Object)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["snapshot"] = ["The 'snapshot' wrapper property must be a JSON object."]
+                    },
+                    ErrorCodes.ValidationError);
+            }
+
+            return inner.GetRawText();
+        }
+
+        return body.GetRawText();
     }
 
     private sealed record AdminRevisionRow(
