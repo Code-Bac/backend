@@ -1154,7 +1154,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E11a · Approval for all content types
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** - Expand `ApplySnapshotAsync` from `lesson/exercise/question` to every registered type.
 - Approval creates the entity when `content_id` is `NULL` (assign the generated id) or updates it when populated, in one transaction with `ContentReview` and `AuditLog`.
@@ -1961,7 +1961,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E8** — Admin content soft delete
 - [x] **E9** — Admin content restore
 - [x] **E10** — Revision numbering and submit
-- [ ] **E11a** — Approval for all content types
+- [x] **E11a** — Approval for all content types
 - [ ] **E11b** — Revision diff
 - [ ] **E11c** — Re-index marker
 - [ ] **E12** — Request-changes and resubmit
