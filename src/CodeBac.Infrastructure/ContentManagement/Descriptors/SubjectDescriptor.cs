@@ -1,0 +1,96 @@
+using System.Text.Json;
+using CodeBac.Application.Common;
+using CodeBac.Domain.Entities;
+using CodeBac.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodeBac.Infrastructure.ContentManagement.Descriptors;
+
+/// <summary>
+/// Descriptor for <c>subject</c> curriculum items.
+/// </summary>
+public sealed class SubjectDescriptor : IContentTypeDescriptor
+{
+    private static readonly IReadOnlySet<string> AllowedFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "titleAr",
+        "titleEn",
+        "description"
+    };
+
+    public string CanonicalType => "subject";
+
+    public IReadOnlyCollection<string> Aliases => ["subjects"];
+
+    public void ValidateSnapshot(string? snapshotJson, bool isCreate) =>
+        _ = ValidateAndParse(snapshotJson, isCreate);
+
+    public async Task<Guid> CreateFromSnapshotAsync(
+        CodeBacDbContext db,
+        string snapshotJson,
+        DateTime now,
+        CancellationToken ct = default)
+    {
+        var fields = ValidateAndParse(snapshotJson, isCreate: true);
+
+        var subject = new Subject
+        {
+            Id = Guid.NewGuid(),
+            TitleAr = SnapshotValidator.RequireString(fields, "titleAr"),
+            TitleEn = SnapshotValidator.RequireString(fields, "titleEn"),
+            Description = SnapshotValidator.GetOptionalString(fields, "description", allowWhitespace: true),
+            CreatedAt = now
+        };
+
+        db.Subjects.Add(subject);
+        return await Task.FromResult(subject.Id);
+    }
+
+    public async Task UpdateFromSnapshotAsync(
+        CodeBacDbContext db,
+        Guid entityId,
+        string snapshotJson,
+        DateTime now,
+        CancellationToken ct = default)
+    {
+        var fields = ValidateAndParse(snapshotJson, isCreate: false);
+
+        var subject = await db.Subjects
+            .FirstOrDefaultAsync(s => s.Id == entityId && !s.IsDeleted, ct)
+            ?? throw new NotFoundException("Subject", entityId);
+
+        if (fields.ContainsKey("titleAr"))
+        {
+            subject.TitleAr = SnapshotValidator.RequireString(fields, "titleAr");
+        }
+
+        if (fields.ContainsKey("titleEn"))
+        {
+            subject.TitleEn = SnapshotValidator.RequireString(fields, "titleEn");
+        }
+
+        if (fields.ContainsKey("description"))
+        {
+            subject.Description = SnapshotValidator.GetOptionalString(fields, "description", allowWhitespace: true);
+        }
+    }
+
+    private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
+    {
+        var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);
+
+        if (isCreate || fields.ContainsKey("titleAr"))
+        {
+            SnapshotValidator.RequireString(fields, "titleAr");
+        }
+
+        if (isCreate || fields.ContainsKey("titleEn"))
+        {
+            SnapshotValidator.RequireString(fields, "titleEn");
+        }
+
+        SnapshotValidator.GetOptionalString(fields, "description", allowWhitespace: true);
+        return fields;
+    }
+}
+

@@ -139,7 +139,10 @@ public static class ServiceCollectionExtensions
 
     public static IServiceCollection AddContentManagement(this IServiceCollection services)
     {
+        services.AddSingleton<IContentTypeDescriptor, SubjectDescriptor>();
+        services.AddSingleton<IContentTypeDescriptor, UnitDescriptor>();
         services.AddSingleton<IContentTypeDescriptor, LessonDescriptor>();
+        services.AddSingleton<IContentTypeDescriptor, GlossaryDescriptor>();
         services.AddSingleton<IContentTypeRegistry, ContentTypeRegistry>();
 
         return services;

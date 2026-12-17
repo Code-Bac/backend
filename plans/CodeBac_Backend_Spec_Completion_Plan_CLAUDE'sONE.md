@@ -1006,7 +1006,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E2 · Descriptors: subjects, units, glossary
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add descriptors for `subjects`, `units`, and `glossary` using the E1 contract.
 
@@ -1952,7 +1952,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C14** — Progress overview
 - [x] **C15** — Parent dashboard alias
 - [x] **E1** — Content type registry and lesson descriptor
-- [ ] **E2** — Descriptors: subjects, units, glossary
+- [x] **E2** — Descriptors: subjects, units, glossary
 - [ ] **E3** — Descriptors: resources, summaries, questions
 - [ ] **E4** — Descriptors: exercises, quizzes, mock exams
 - [ ] **E5** — Admin content read
