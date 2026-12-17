@@ -10,6 +10,13 @@ public enum SoftDeleteResult
     AlreadyDeleted
 }
 
+public enum RestoreResult
+{
+    NotFound,
+    Restored,
+    AlreadyActive
+}
+
 /// <summary>
 /// Contract for a content type managed by the admin governance &amp; review pipeline.
 /// </summary>
@@ -74,5 +81,13 @@ public interface IContentTypeDescriptor
         Guid entityId,
         Guid deletedBy,
         DateTime now,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Restores a soft-deleted entity identified by <paramref name="entityId"/> if deleted.
+    /// </summary>
+    Task<RestoreResult> RestoreAsync(
+        CodeBacDbContext db,
+        Guid entityId,
         CancellationToken ct = default);
 }

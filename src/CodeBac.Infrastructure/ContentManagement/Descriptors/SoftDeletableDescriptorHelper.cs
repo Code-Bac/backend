@@ -69,6 +69,32 @@ internal static class SoftDeletableDescriptorHelper
         return SoftDeleteResult.Deleted;
     }
 
+    public static async Task<RestoreResult> RestoreAsync<TEntity>(
+        DbSet<TEntity> set,
+        Guid entityId,
+        CancellationToken ct = default)
+        where TEntity : SoftDeletableEntity
+    {
+        var entity = await set
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(e => e.Id == entityId, ct);
+
+        if (entity is null)
+        {
+            return RestoreResult.NotFound;
+        }
+
+        if (!entity.IsDeleted)
+        {
+            return RestoreResult.AlreadyActive;
+        }
+
+        entity.IsDeleted = false;
+        entity.DeletedAt = null;
+        entity.DeletedBy = null;
+        return RestoreResult.Restored;
+    }
+
     public static string ExtractTitleFromJson(string snapshotJson, params string[] candidateKeys)
     {
         if (string.IsNullOrWhiteSpace(snapshotJson))

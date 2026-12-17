@@ -276,6 +276,46 @@ public partial class AdminController
         return NoContent();
     }
 
+    // POST /api/v1/admin/content/{type}/{id}/restore
+    // Idempotent restore that clears soft-delete metadata and writes an audit entry only when restoring a deleted entity.
+    [HttpPost("content/{type}/{id:guid}/restore")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> RestoreAdminContent(
+        string type,
+        Guid id,
+        CancellationToken ct = default)
+    {
+        var descriptor = _registry.Resolve(type);
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var result = await descriptor.RestoreAsync(_db, id, ct);
+        if (result == RestoreResult.NotFound)
+        {
+            throw new NotFoundException(descriptor.CanonicalType, id);
+        }
+
+        if (result == RestoreResult.Restored)
+        {
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = adminId,
+                Action = "CONTENT_RESTORED",
+                Details = JsonSerializer.Serialize(new
+                {
+                    entityType = descriptor.CanonicalType,
+                    entityId = id,
+                    correlationId = CorrelationContext.Current
+                }, SnapshotOptions),
+                CreatedAt = now
+            });
+
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return NoContent();
+    }
+
     private void AddRevisionAuditLog(
         Guid adminId,
         string action,

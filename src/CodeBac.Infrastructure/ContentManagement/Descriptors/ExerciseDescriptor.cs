@@ -174,6 +174,9 @@ public sealed class ExerciseDescriptor : IContentTypeDescriptor
     public Task<SoftDeleteResult> SoftDeleteAsync(CodeBacDbContext db, Guid entityId, Guid deletedBy, DateTime now, CancellationToken ct = default) =>
         SoftDeletableDescriptorHelper.SoftDeleteAsync(db.Exercises, entityId, deletedBy, now, ct);
 
+    public Task<RestoreResult> RestoreAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
+        SoftDeletableDescriptorHelper.RestoreAsync(db.Exercises, entityId, ct);
+
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedTestCase>? TestCases) ValidateAndParse(
         string? snapshotJson,
         bool isCreate)

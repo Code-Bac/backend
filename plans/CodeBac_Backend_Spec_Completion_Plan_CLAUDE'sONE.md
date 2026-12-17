@@ -1118,7 +1118,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E9 · Admin content restore
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `POST /admin/content/{type}/{id}/restore` to clear the soft-delete fields and write an audit entry.
 
@@ -1959,7 +1959,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E6** — Admin content create
 - [x] **E7** — Admin content update
 - [x] **E8** — Admin content soft delete
-- [ ] **E9** — Admin content restore
+- [x] **E9** — Admin content restore
 - [ ] **E10** — Revision numbering and submit
 - [ ] **E11a** — Approval for all content types
 - [ ] **E11b** — Revision diff
