@@ -316,6 +316,75 @@ public partial class AdminController
         return NoContent();
     }
 
+    // POST /api/v1/admin/revisions/{id}/submit
+    // Transitions an author-owned Draft revision to PendingReview after validating its snapshot and allocating a monotonic revision number.
+    [HttpPost("revisions/{id:guid}/submit")]
+    [Authorize(Roles = "admin")]
+    public async Task<ActionResult<RevisionSummaryDto>> SubmitRevision(
+        Guid id,
+        CancellationToken ct = default)
+    {
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('rev-submit:' || {id}));", ct);
+
+        var revision = await _db.ContentRevisions
+            .FirstOrDefaultAsync(r => r.Id == id, ct);
+
+        if (revision is null)
+        {
+            throw new NotFoundException("Revision", id);
+        }
+
+        if (revision.AuthorId != adminId)
+        {
+            throw new ForbiddenException("Only the revision author can submit this draft.");
+        }
+
+        if (revision.Status != RevisionStatus.Draft)
+        {
+            throw new ConflictException(
+                $"Only draft revisions can be submitted (current status: {revision.Status}).",
+                ErrorCodes.RevisionNotPending);
+        }
+
+        ContentRevisionHelper.EnsureValidEntityId(revision.EntityId);
+        var descriptor = _registry.Resolve(revision.EntityType);
+        descriptor.ValidateSnapshot(revision.ContentSnapshot, isCreate: revision.EntityId is null);
+
+        if (revision.EntityId.HasValue)
+        {
+            if (!await descriptor.ExistsActiveAsync(_db, revision.EntityId.Value, ct))
+            {
+                throw new NotFoundException(descriptor.CanonicalType, revision.EntityId.Value);
+            }
+
+            revision.RevisionNumber = await ContentRevisionHelper.AllocateNextRevisionNumberAsync(
+                _db,
+                descriptor.CanonicalType,
+                revision.EntityId,
+                ct,
+                excludeRevisionId: revision.Id);
+        }
+        else
+        {
+            revision.RevisionNumber = 1;
+        }
+
+        revision.EntityType = descriptor.CanonicalType;
+        revision.Status = RevisionStatus.PendingReview;
+
+        AddRevisionAuditLog(adminId, "REVISION_SUBMITTED", revision, descriptor.CanonicalType, now);
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return Ok(ToRevisionSummaryDto(revision));
+    }
+
     private void AddRevisionAuditLog(
         Guid adminId,
         string action,

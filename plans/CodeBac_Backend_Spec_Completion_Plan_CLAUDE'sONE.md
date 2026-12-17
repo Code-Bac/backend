@@ -1134,7 +1134,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E10 · Revision numbering and submit
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `POST /admin/revisions/{id}/submit` to move `Draft → PendingReview` after validation.
 
@@ -1960,7 +1960,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E7** — Admin content update
 - [x] **E8** — Admin content soft delete
 - [x] **E9** — Admin content restore
-- [ ] **E10** — Revision numbering and submit
+- [x] **E10** — Revision numbering and submit
 - [ ] **E11a** — Approval for all content types
 - [ ] **E11b** — Revision diff
 - [ ] **E11c** — Re-index marker
