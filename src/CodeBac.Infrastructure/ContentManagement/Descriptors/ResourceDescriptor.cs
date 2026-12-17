@@ -1,0 +1,128 @@
+using System.Text.Json;
+using CodeBac.Application.Common;
+using CodeBac.Domain.Entities;
+using CodeBac.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CodeBac.Infrastructure.ContentManagement.Descriptors;
+
+/// <summary>
+/// Descriptor for <c>resource</c> learning materials attached to a lesson.
+/// </summary>
+public sealed class ResourceDescriptor : IContentTypeDescriptor
+{
+    private static readonly IReadOnlySet<string> AllowedFields = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "lessonId",
+        "resourceType",
+        "url",
+        "title"
+    };
+
+    public string CanonicalType => "resource";
+
+    public IReadOnlyCollection<string> Aliases =>
+        ["resources", "learning-resource", "learning-resources"];
+
+    public void ValidateSnapshot(string? snapshotJson, bool isCreate) =>
+        _ = ValidateAndParse(snapshotJson, isCreate);
+
+    public async Task<Guid> CreateFromSnapshotAsync(
+        CodeBacDbContext db,
+        string snapshotJson,
+        DateTime now,
+        CancellationToken ct = default)
+    {
+        var fields = ValidateAndParse(snapshotJson, isCreate: true);
+
+        var lessonId = SnapshotValidator.RequireGuid(fields, "lessonId");
+        await EnsureActiveLessonExistsAsync(db, lessonId, ct);
+
+        var resource = new LearningResource
+        {
+            Id = Guid.NewGuid(),
+            LessonId = lessonId,
+            ResourceType = SnapshotValidator.RequireString(fields, "resourceType"),
+            Url = SnapshotValidator.RequireAbsoluteHttpUrl(fields, "url"),
+            Title = SnapshotValidator.GetOptionalString(fields, "title", allowWhitespace: true),
+            CreatedAt = now
+        };
+
+        db.LearningResources.Add(resource);
+        return resource.Id;
+    }
+
+    public async Task UpdateFromSnapshotAsync(
+        CodeBacDbContext db,
+        Guid entityId,
+        string snapshotJson,
+        DateTime now,
+        CancellationToken ct = default)
+    {
+        var fields = ValidateAndParse(snapshotJson, isCreate: false);
+
+        var resource = await db.LearningResources
+            .FirstOrDefaultAsync(r =>
+                r.Id == entityId &&
+                !r.IsDeleted &&
+                !r.Lesson.IsDeleted &&
+                !r.Lesson.Unit.IsDeleted &&
+                !r.Lesson.Unit.Subject.IsDeleted, ct)
+            ?? throw new NotFoundException("LearningResource", entityId);
+
+        if (fields.ContainsKey("lessonId"))
+        {
+            var lessonId = SnapshotValidator.RequireGuid(fields, "lessonId");
+            await EnsureActiveLessonExistsAsync(db, lessonId, ct);
+            resource.LessonId = lessonId;
+        }
+
+        if (fields.ContainsKey("resourceType"))
+        {
+            resource.ResourceType = SnapshotValidator.RequireString(fields, "resourceType");
+        }
+
+        if (fields.ContainsKey("url"))
+        {
+            resource.Url = SnapshotValidator.RequireAbsoluteHttpUrl(fields, "url");
+        }
+
+        if (fields.ContainsKey("title"))
+        {
+            resource.Title = SnapshotValidator.GetOptionalString(fields, "title", allowWhitespace: true);
+        }
+    }
+
+    private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
+    {
+        var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);
+
+        if (isCreate || fields.ContainsKey("lessonId"))
+        {
+            SnapshotValidator.RequireGuid(fields, "lessonId");
+        }
+
+        if (isCreate || fields.ContainsKey("resourceType"))
+        {
+            SnapshotValidator.RequireString(fields, "resourceType");
+        }
+
+        if (isCreate || fields.ContainsKey("url"))
+        {
+            SnapshotValidator.RequireAbsoluteHttpUrl(fields, "url");
+        }
+
+        SnapshotValidator.GetOptionalString(fields, "title", allowWhitespace: true);
+        return fields;
+    }
+
+    private static async Task EnsureActiveLessonExistsAsync(CodeBacDbContext db, Guid lessonId, CancellationToken ct)
+    {
+        var exists = await db.Lessons.WhereActive().AnyAsync(l => l.Id == lessonId, ct);
+        if (!exists)
+        {
+            throw new NotFoundException("Lesson", lessonId);
+        }
+    }
+}
+

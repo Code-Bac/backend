@@ -1022,7 +1022,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E3 · Descriptors: resources, summaries, questions
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add descriptors for `resources`, `summaries`, and `questions`.
 
@@ -1953,7 +1953,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C15** — Parent dashboard alias
 - [x] **E1** — Content type registry and lesson descriptor
 - [x] **E2** — Descriptors: subjects, units, glossary
-- [ ] **E3** — Descriptors: resources, summaries, questions
+- [x] **E3** — Descriptors: resources, summaries, questions
 - [ ] **E4** — Descriptors: exercises, quizzes, mock exams
 - [ ] **E5** — Admin content read
 - [ ] **E6** — Admin content create
