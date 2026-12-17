@@ -82,6 +82,7 @@ builder.Services.AddScoped<IPointsService, PointsService>();
 builder.Services.AddScoped<ILessonCompletionService, LessonCompletionService>();
 builder.Services.AddScoped<IHintService, HintService>();
 builder.Services.AddScoped<IParentLinkingService, ParentLinkingService>();
+builder.Services.AddScoped<ISearchService, SearchService>();
 builder.Services.AddSingleton<IIdempotencyService, IdempotencyService>();
 // ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();

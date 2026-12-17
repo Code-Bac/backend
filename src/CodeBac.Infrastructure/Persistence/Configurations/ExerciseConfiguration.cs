@@ -21,6 +21,14 @@ public class ExerciseConfiguration : IEntityTypeConfiguration<Exercise>
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasIndex(x => x.LessonId)
             .HasDatabaseName("IX_EXERCISES_lesson_id");
+        e.HasIndex(x => x.Title)
+            .HasDatabaseName("IX_EXERCISES_title_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+        e.HasIndex(x => x.Description)
+            .HasDatabaseName("IX_EXERCISES_description_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
         e.HasOne(x => x.Lesson).WithMany(x => x.Exercises)
             .HasForeignKey(x => x.LessonId).OnDelete(DeleteBehavior.Cascade);
         e.ConfigureSoftDelete();

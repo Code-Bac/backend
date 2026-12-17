@@ -417,8 +417,20 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Description")
+                        .HasDatabaseName("IX_EXERCISES_description_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Description"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Description"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("LessonId")
                         .HasDatabaseName("IX_EXERCISES_lesson_id");
+
+                    b.HasIndex("Title")
+                        .HasDatabaseName("IX_EXERCISES_title_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Title"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Title"), new[] { "gin_trgm_ops" });
 
                     b.ToTable("EXERCISES", (string)null);
                 });
@@ -866,6 +878,24 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Content")
+                        .HasDatabaseName("IX_LESSONS_content_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("Content"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("Content"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("TitleAr")
+                        .HasDatabaseName("IX_LESSONS_title_ar_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("TitleAr"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("TitleAr"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("TitleEn")
+                        .HasDatabaseName("IX_LESSONS_title_en_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("TitleEn"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("TitleEn"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("UnitId", "OrderIndex")
                         .HasDatabaseName("IX_LESSONS_unit_id_order_index");

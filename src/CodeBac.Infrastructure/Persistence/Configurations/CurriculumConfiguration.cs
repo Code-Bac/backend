@@ -56,6 +56,18 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         e.HasIndex(x => new { x.UnitId, x.OrderIndex })
             .HasDatabaseName("IX_LESSONS_unit_id_order_index");
+        e.HasIndex(x => x.TitleAr)
+            .HasDatabaseName("IX_LESSONS_title_ar_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+        e.HasIndex(x => x.TitleEn)
+            .HasDatabaseName("IX_LESSONS_title_en_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
+        e.HasIndex(x => x.Content)
+            .HasDatabaseName("IX_LESSONS_content_trgm")
+            .HasMethod("gin")
+            .HasOperators("gin_trgm_ops");
         e.HasOne(x => x.Unit).WithMany(x => x.Lessons)
             .HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Cascade);
         e.ConfigureSoftDelete();

@@ -931,7 +931,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C13 · Unified search
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /search?q=` searching lessons, glossary terms, and exercises, with results grouped by category.
 
@@ -1948,7 +1948,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C10** — Gamification dashboard
 - [x] **C11** — Community post detail
 - [x] **C12** — Community answer moderation
-- [ ] **C13** — Unified search
+- [x] **C13** — Unified search
 - [ ] **C14** — Progress overview
 - [ ] **C15** — Parent dashboard alias
 - [ ] **E1** — Content type registry and lesson descriptor

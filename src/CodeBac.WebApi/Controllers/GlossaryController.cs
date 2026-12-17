@@ -51,12 +51,12 @@ public class GlossaryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(search))
         {
             var trimmed = search.Trim();
-            var rawSearch = EscapeLike(trimmed);
+            var rawSearch = LikePatternHelper.Escape(trimmed);
             var normalized = ArabicTextNormalizer.Normalize(trimmed);
 
             if (normalized.Length > 0)
             {
-                var normalizedSearch = EscapeLike(normalized);
+                var normalizedSearch = LikePatternHelper.Escape(normalized);
                 query = query.Where(t =>
                     EF.Functions.ILike(t.TermArNormalized, $"%{normalizedSearch}%", "\\") ||
                     EF.Functions.ILike(t.DefinitionArNormalized, $"%{normalizedSearch}%", "\\") ||
@@ -123,8 +123,5 @@ public class GlossaryController : ControllerBase
             term.DefinitionEn,
             term.LessonIds));
     }
-
-    private static string EscapeLike(string input) =>
-        input.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 }
 
