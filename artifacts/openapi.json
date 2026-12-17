@@ -1256,6 +1256,84 @@
         }
       }
     },
+    "/api/v1/gamification/me": {
+      "get": {
+        "tags": [
+          "Gamification"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/GamificationMeDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GamificationMeDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GamificationMeDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gamification/points-history": {
+      "get": {
+        "tags": [
+          "Gamification"
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointTransactionDtoPagedResult"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointTransactionDtoPagedResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointTransactionDtoPagedResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/gamification/points": {
       "get": {
         "tags": [
@@ -3231,6 +3309,45 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "GamificationMeDto": {
+        "type": "object",
+        "properties": {
+          "totalPoints": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentBadge": {
+            "$ref": "#/components/schemas/GamificationBadgeDto"
+          },
+          "nextBadgeThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "currentStreak": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "longestStreak": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "allTimeRank": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "weeklyRank": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "leaderboardOptIn": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

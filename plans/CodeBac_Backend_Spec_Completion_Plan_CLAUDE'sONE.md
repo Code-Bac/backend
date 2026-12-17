@@ -883,7 +883,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C10 · Gamification dashboard
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /gamification/me` returning points, current badge, next threshold, streak, and the caller's leaderboard rank. Expose `GET /gamification/points-history` as the spec name and keep `/points` as an alias.
 
@@ -1945,7 +1945,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **D2** — Tutor contract depth
 - [x] **C8** — Tutor history
 - [x] **C9** — Recommendations endpoint
-- [ ] **C10** — Gamification dashboard
+- [x] **C10** — Gamification dashboard
 - [ ] **C11** — Community post detail
 - [ ] **C12** — Community answer moderation
 - [ ] **C13** — Unified search

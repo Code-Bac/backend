@@ -96,8 +96,82 @@ public class GamificationController : ControllerBase
         return Ok(new LeaderboardDto("alltime", null, ranked, callerRank));
     }
 
-    // GET /api/v1/gamification/points?page=1&pageSize=20
+    // GET /api/v1/gamification/me
+    // Student gamification dashboard: points, current badge, next threshold, streak, and own ranks.
+    [HttpGet("me")]
+    [Authorize(Roles = "student")]
+    public async Task<ActionResult<GamificationMeDto>> GetMe(CancellationToken ct = default)
+    {
+        var studentId = StudentId;
+
+        var profile = await _db.StudentProfiles
+            .AsNoTracking()
+            .Where(p => p.StudentId == studentId)
+            .Select(p => new { p.TotalPoints, p.LeaderboardOptIn })
+            .FirstOrDefaultAsync(ct);
+
+        var streak = await _db.Streaks
+            .AsNoTracking()
+            .Where(s => s.StudentId == studentId)
+            .Select(s => new { s.CurrentStreak, s.LongestStreak })
+            .FirstOrDefaultAsync(ct);
+
+        var badges = await _db.Badges
+            .AsNoTracking()
+            .OrderBy(b => b.PointsThreshold)
+            .ThenBy(b => b.Id)
+            .ToListAsync(ct);
+
+        var earnedAt = await _db.StudentBadges
+            .AsNoTracking()
+            .Where(sb => sb.StudentId == studentId)
+            .ToDictionaryAsync(sb => sb.BadgeId, sb => sb.EarnedAt, ct);
+
+        GamificationBadgeDto? currentBadge = null;
+        int? nextThreshold = null;
+
+        foreach (var b in badges)
+        {
+            if (earnedAt.TryGetValue(b.Id, out var earned))
+            {
+                currentBadge = new GamificationBadgeDto(
+                    b.Id,
+                    b.Title,
+                    b.Description,
+                    b.Level.ToString(),
+                    b.PointsThreshold,
+                    earned);
+            }
+            else if (nextThreshold is null)
+            {
+                nextThreshold = b.PointsThreshold;
+            }
+        }
+
+        int? allTimeRank = null;
+        int? weeklyRank = null;
+
+        if (profile is not null && profile.LeaderboardOptIn)
+        {
+            allTimeRank = await ResolveAllTimeCallerRankAsync([], ct);
+            weeklyRank = await ResolveWeeklyCallerRankAsync(GetCairoWeekStartUtc(), [], ct);
+        }
+
+        return Ok(new GamificationMeDto(
+            TotalPoints: profile?.TotalPoints ?? 0,
+            CurrentBadge: currentBadge,
+            NextBadgeThreshold: nextThreshold,
+            CurrentStreak: streak?.CurrentStreak ?? 0,
+            LongestStreak: streak?.LongestStreak ?? 0,
+            AllTimeRank: allTimeRank,
+            WeeklyRank: weeklyRank,
+            LeaderboardOptIn: profile?.LeaderboardOptIn ?? true));
+    }
+
+    // GET /api/v1/gamification/points-history?page=1&pageSize=20 (spec name)
+    // GET /api/v1/gamification/points?page=1&pageSize=20 (alias)
     // Points ledger history for the current student, newest first.
+    [HttpGet("points-history")]
     [HttpGet("points")]
     [Authorize(Roles = "student")]
     public async Task<ActionResult<PagedResult<PointTransactionDto>>> GetPoints(
@@ -136,6 +210,7 @@ public class GamificationController : ControllerBase
         var badges = await _db.Badges
             .AsNoTracking()
             .OrderBy(b => b.PointsThreshold)
+            .ThenBy(b => b.Id)
             .ToListAsync(ct);
 
         var earnedAt = await _db.StudentBadges
