@@ -118,6 +118,9 @@ public sealed class ResourceDescriptor : IContentTypeDescriptor
         db.LearningResources.AsNoTracking()
             .AnyAsync(r => r.Id == entityId && !r.IsDeleted && !r.Lesson.IsDeleted && !r.Lesson.Unit.IsDeleted && !r.Lesson.Unit.Subject.IsDeleted, ct);
 
+    public Task<SoftDeleteResult> SoftDeleteAsync(CodeBacDbContext db, Guid entityId, Guid deletedBy, DateTime now, CancellationToken ct = default) =>
+        SoftDeletableDescriptorHelper.SoftDeleteAsync(db.LearningResources, entityId, deletedBy, now, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

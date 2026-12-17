@@ -161,6 +161,9 @@ public sealed class GlossaryDescriptor : IContentTypeDescriptor
     public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         db.GlossaryTerms.AsNoTracking().AnyAsync(g => g.Id == entityId && !g.IsDeleted, ct);
 
+    public Task<SoftDeleteResult> SoftDeleteAsync(CodeBacDbContext db, Guid entityId, Guid deletedBy, DateTime now, CancellationToken ct = default) =>
+        SoftDeletableDescriptorHelper.SoftDeleteAsync(db.GlossaryTerms, entityId, deletedBy, now, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

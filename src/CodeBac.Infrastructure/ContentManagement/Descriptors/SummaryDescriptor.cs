@@ -111,6 +111,9 @@ public sealed class SummaryDescriptor : IContentTypeDescriptor
         db.Summaries.AsNoTracking()
             .AnyAsync(s => s.Id == entityId && !s.IsDeleted && !s.Lesson.IsDeleted && !s.Lesson.Unit.IsDeleted && !s.Lesson.Unit.Subject.IsDeleted, ct);
 
+    public Task<SoftDeleteResult> SoftDeleteAsync(CodeBacDbContext db, Guid entityId, Guid deletedBy, DateTime now, CancellationToken ct = default) =>
+        SoftDeletableDescriptorHelper.SoftDeleteAsync(db.Summaries, entityId, deletedBy, now, ct);
+
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {
         var fields = SnapshotValidator.ParseAndValidateObject(snapshotJson, AllowedFields);

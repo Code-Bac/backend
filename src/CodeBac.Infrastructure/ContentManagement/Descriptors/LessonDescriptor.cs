@@ -177,4 +177,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
 
     public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         db.Lessons.AsNoTracking().WhereActive().AnyAsync(l => l.Id == entityId, ct);
+
+    public Task<SoftDeleteResult> SoftDeleteAsync(CodeBacDbContext db, Guid entityId, Guid deletedBy, DateTime now, CancellationToken ct = default) =>
+        SoftDeletableDescriptorHelper.SoftDeleteAsync(db.Lessons, entityId, deletedBy, now, ct);
 }

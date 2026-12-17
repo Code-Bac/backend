@@ -146,6 +146,9 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
     public Task<bool> ExistsActiveAsync(CodeBacDbContext db, Guid entityId, CancellationToken ct = default) =>
         db.Questions.AsNoTracking().WhereActive().AnyAsync(q => q.Id == entityId, ct);
 
+    public Task<SoftDeleteResult> SoftDeleteAsync(CodeBacDbContext db, Guid entityId, Guid deletedBy, DateTime now, CancellationToken ct = default) =>
+        SoftDeletableDescriptorHelper.SoftDeleteAsync(db.Questions, entityId, deletedBy, now, ct);
+
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedOption>? Options) ValidateAndParse(
         string? snapshotJson,
         bool isCreate)

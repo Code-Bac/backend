@@ -235,6 +235,47 @@ public partial class AdminController
         return StatusCode(StatusCodes.Status201Created, ToRevisionSummaryDto(revision));
     }
 
+    // DELETE /api/v1/admin/content/{type}/{id}
+    // Idempotent soft delete that preserves audit history without creating duplicate audit entries on repeat calls.
+    [HttpDelete("content/{type}/{id:guid}")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> SoftDeleteAdminContent(
+        string type,
+        Guid id,
+        CancellationToken ct = default)
+    {
+        var descriptor = _registry.Resolve(type);
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var result = await descriptor.SoftDeleteAsync(_db, id, adminId, now, ct);
+        if (result == SoftDeleteResult.NotFound)
+        {
+            throw new NotFoundException(descriptor.CanonicalType, id);
+        }
+
+        if (result == SoftDeleteResult.Deleted)
+        {
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = adminId,
+                Action = "CONTENT_SOFT_DELETED",
+                Details = JsonSerializer.Serialize(new
+                {
+                    entityType = descriptor.CanonicalType,
+                    entityId = id,
+                    deletedAt = now,
+                    correlationId = CorrelationContext.Current
+                }, SnapshotOptions),
+                CreatedAt = now
+            });
+
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return NoContent();
+    }
+
     private void AddRevisionAuditLog(
         Guid adminId,
         string action,

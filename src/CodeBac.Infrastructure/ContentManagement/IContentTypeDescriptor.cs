@@ -3,6 +3,13 @@ using CodeBac.Infrastructure.Persistence;
 
 namespace CodeBac.Infrastructure.ContentManagement;
 
+public enum SoftDeleteResult
+{
+    NotFound,
+    Deleted,
+    AlreadyDeleted
+}
+
 /// <summary>
 /// Contract for a content type managed by the admin governance &amp; review pipeline.
 /// </summary>
@@ -57,5 +64,15 @@ public interface IContentTypeDescriptor
     Task<bool> ExistsActiveAsync(
         CodeBacDbContext db,
         Guid entityId,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Soft-deletes the entity identified by <paramref name="entityId"/> if not already deleted.
+    /// </summary>
+    Task<SoftDeleteResult> SoftDeleteAsync(
+        CodeBacDbContext db,
+        Guid entityId,
+        Guid deletedBy,
+        DateTime now,
         CancellationToken ct = default);
 }
