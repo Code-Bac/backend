@@ -146,6 +146,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IContentTypeDescriptor, ResourceDescriptor>();
         services.AddSingleton<IContentTypeDescriptor, SummaryDescriptor>();
         services.AddSingleton<IContentTypeDescriptor, QuestionDescriptor>();
+        services.AddSingleton<IContentTypeDescriptor, ExerciseDescriptor>();
+        services.AddSingleton<IContentTypeDescriptor, QuizDescriptor>();
+        services.AddSingleton<IContentTypeDescriptor, MockExamDescriptor>();
         services.AddSingleton<IContentTypeRegistry, ContentTypeRegistry>();
 
         return services;

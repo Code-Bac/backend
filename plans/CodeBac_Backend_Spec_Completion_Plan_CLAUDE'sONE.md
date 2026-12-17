@@ -1038,7 +1038,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E4 · Descriptors: exercises, quizzes, mock exams
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add descriptors for `exercises`, `quizzes`, and `mock-exams`.
 
@@ -1954,7 +1954,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E1** — Content type registry and lesson descriptor
 - [x] **E2** — Descriptors: subjects, units, glossary
 - [x] **E3** — Descriptors: resources, summaries, questions
-- [ ] **E4** — Descriptors: exercises, quizzes, mock exams
+- [x] **E4** — Descriptors: exercises, quizzes, mock exams
 - [ ] **E5** — Admin content read
 - [ ] **E6** — Admin content create
 - [ ] **E7** — Admin content update
