@@ -140,6 +140,84 @@ public class AiController : ControllerBase
             tutorResponse.OutOfScope));
     }
 
+    // GET /api/v1/ai/tutor/history?lessonId=...&page=1&pageSize=20
+    [HttpGet("tutor/history")]
+    public async Task<ActionResult<PagedResult<TutorHistoryItemDto>>> GetTutorHistory(
+        [FromQuery] Guid? lessonId = null,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
+        CancellationToken ct = default)
+    {
+        PagedResult.Validate(page, pageSize);
+
+        var studentId = _currentUser.UserId;
+        if (studentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid student identity.");
+        }
+
+        var query = _db.AiInteractions
+            .AsNoTracking()
+            .Where(i => i.StudentId == studentId && !i.Prompt.StartsWith("HINT_REQUEST:"));
+
+        if (lessonId.HasValue)
+        {
+            var targetLessonId = lessonId.Value;
+            query = query.Where(i => i.LessonId == targetLessonId);
+        }
+
+        var rawPage = await query
+            .OrderByDescending(i => i.CreatedAt)
+            .ThenByDescending(i => i.Id)
+            .Select(i => new
+            {
+                i.Id,
+                i.LessonId,
+                i.Prompt,
+                i.Response,
+                i.SourcesJson,
+                i.OutOfScope,
+                i.CreatedAt
+            })
+            .ToPagedResultAsync(page, pageSize, ct);
+
+        var items = rawPage.Items
+            .Select(i => new TutorHistoryItemDto(
+                i.Id,
+                i.LessonId,
+                i.Prompt,
+                i.Response,
+                ParseSources(i.SourcesJson),
+                i.OutOfScope,
+                i.CreatedAt))
+            .ToList();
+
+        return Ok(new PagedResult<TutorHistoryItemDto>
+        {
+            Items = items,
+            Page = rawPage.Page,
+            PageSize = rawPage.PageSize,
+            TotalCount = rawPage.TotalCount
+        });
+    }
+
+    private static IReadOnlyList<TutorSourceDto> ParseSources(string? sourcesJson)
+    {
+        if (string.IsNullOrWhiteSpace(sourcesJson))
+        {
+            return [];
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<List<TutorSourceDto>>(sourcesJson, CodeBacJsonOptions.Default) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
     private static string NormalizeLanguage(string? language)
     {
         if (string.IsNullOrWhiteSpace(language))

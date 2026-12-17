@@ -851,7 +851,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C8 · Tutor history
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /ai/tutor/history?lessonId=&page=` returning the student's own interactions, paginated.
 
@@ -1943,7 +1943,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C7** — Mock exam detail
 - [x] **D1** — Recommendation pipeline (backend calculations only)
 - [x] **D2** — Tutor contract depth
-- [ ] **C8** — Tutor history
+- [x] **C8** — Tutor history
 - [ ] **C9** — Recommendations endpoint
 - [ ] **C10** — Gamification dashboard
 - [ ] **C11** — Community post detail
