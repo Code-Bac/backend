@@ -31,6 +31,7 @@ public class ParentController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
     private readonly IWeakTopicService _weakTopics;
+    private readonly IProgressOverviewService _overview;
     private readonly IParentLinkingService _parentLinking;
     private readonly ICurrentUserService _currentUser;
     private readonly TimeProvider _timeProvider;
@@ -38,12 +39,14 @@ public class ParentController : ControllerBase
     public ParentController(
         CodeBacDbContext db,
         IWeakTopicService weakTopics,
+        IProgressOverviewService overview,
         IParentLinkingService parentLinking,
         ICurrentUserService currentUser,
         TimeProvider timeProvider)
     {
         _db = db;
         _weakTopics = weakTopics;
+        _overview = overview;
         _parentLinking = parentLinking;
         _currentUser = currentUser;
         _timeProvider = timeProvider;
@@ -100,6 +103,31 @@ public class ParentController : ControllerBase
             .ToDictionaryAsync(s => s.StudentId, s => s.CurrentStreak, ct);
 
         return Ok(students.Select(s => s with { CurrentStreak = streaks.GetValueOrDefault(s.StudentId) }).ToList());
+    }
+
+    // GET /api/v1/parent/students/{id}/dashboard
+    // Read-only alias of GET /api/v1/progress/overview for a linked student.
+    [HttpGet("students/{id:guid}/dashboard")]
+    public async Task<ActionResult<ProgressOverviewDto>> GetStudentDashboard(
+        Guid id,
+        CancellationToken ct = default)
+    {
+        var parentId = _currentUser.UserId;
+        if (parentId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid parent identity.");
+        }
+
+        var linked = await _db.ParentStudentRelationships
+            .AsNoTracking()
+            .AnyAsync(r => r.ParentId == parentId && r.StudentId == id, ct);
+
+        if (!linked)
+        {
+            throw new NotFoundException("Student", id);
+        }
+
+        return Ok(await _overview.GetOverviewAsync(id, ct));
     }
 
     // GET /api/v1/parent/students/{studentId}/progress

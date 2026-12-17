@@ -963,7 +963,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C15 · Parent dashboard alias
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /parent/students/{id}/dashboard` as a read-only alias of the progress overview.
 
@@ -1950,7 +1950,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C12** — Community answer moderation
 - [x] **C13** — Unified search
 - [x] **C14** — Progress overview
-- [ ] **C15** — Parent dashboard alias
+- [x] **C15** — Parent dashboard alias
 - [ ] **E1** — Content type registry and lesson descriptor
 - [ ] **E2** — Descriptors: subjects, units, glossary
 - [ ] **E3** — Descriptors: resources, summaries, questions
