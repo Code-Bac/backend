@@ -15,15 +15,18 @@ namespace CodeBac.WebApi.Controllers;
 public class ProgressController : ControllerBase
 {
     private readonly IWeakTopicService _weakTopics;
+    private readonly IProgressOverviewService _overview;
     private readonly ICurrentUserService _currentUser;
     private readonly CodeBacDbContext _db;
 
     public ProgressController(
         IWeakTopicService weakTopics,
+        IProgressOverviewService overview,
         ICurrentUserService currentUser,
         CodeBacDbContext db)
     {
         _weakTopics = weakTopics;
+        _overview = overview;
         _currentUser = currentUser;
         _db = db;
     }
@@ -76,6 +79,12 @@ public class ProgressController : ControllerBase
         var topics = await _weakTopics.GetWeakTopicsAsync(StudentId, ct);
         return Ok(PagedResult.Paginate(topics, page, pageSize));
     }
+
+    // GET /api/v1/progress/overview
+    // Canonical progress overview: overall, per-unit, points, streak, and badges.
+    [HttpGet("overview")]
+    public async Task<ActionResult<ProgressOverviewDto>> GetOverview(CancellationToken ct = default) =>
+        Ok(await _overview.GetOverviewAsync(StudentId, ct));
 
     // GET /api/v1/progress/summary
     // Overall curriculum completion plus streak/points in one small payload.

@@ -2252,6 +2252,35 @@
         }
       }
     },
+    "/api/v1/progress/overview": {
+      "get": {
+        "tags": [
+          "Progress"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressOverviewDto"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressOverviewDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressOverviewDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/progress/summary": {
       "get": {
         "tags": [
@@ -4554,6 +4583,62 @@
         },
         "additionalProperties": false
       },
+      "ProgressOverviewDto": {
+        "type": "object",
+        "properties": {
+          "overallCompletionPercentage": {
+            "type": "number",
+            "format": "double"
+          },
+          "completedLessons": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "inProgressLessons": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalLessons": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitProgressDto"
+            },
+            "nullable": true
+          },
+          "totalPoints": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentStreak": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "longestStreak": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currentBadge": {
+            "$ref": "#/components/schemas/GamificationBadgeDto"
+          },
+          "nextBadgeThreshold": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "earnedBadges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GamificationBadgeDto"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "ProgressStatus": {
         "enum": [
           "NotStarted",
@@ -5915,6 +6000,48 @@
               "$ref": "#/components/schemas/LessonSummaryDto"
             },
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnitProgressDto": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "titleAr": {
+            "type": "string",
+            "nullable": true
+          },
+          "titleEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "orderIndex": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalLessons": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completedLessons": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "inProgressLessons": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "completionPercentage": {
+            "type": "number",
+            "format": "double"
           }
         },
         "additionalProperties": false

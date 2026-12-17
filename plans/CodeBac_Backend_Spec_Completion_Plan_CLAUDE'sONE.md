@@ -947,7 +947,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C14 · Progress overview
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /progress/overview` as the canonical progress summary: overall, per-unit, points, streak, and badges.
 
@@ -1949,7 +1949,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C11** — Community post detail
 - [x] **C12** — Community answer moderation
 - [x] **C13** — Unified search
-- [ ] **C14** — Progress overview
+- [x] **C14** — Progress overview
 - [ ] **C15** — Parent dashboard alias
 - [ ] **E1** — Content type registry and lesson descriptor
 - [ ] **E2** — Descriptors: subjects, units, glossary
