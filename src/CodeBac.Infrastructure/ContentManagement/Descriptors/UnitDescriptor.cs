@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +104,26 @@ public sealed class UnitDescriptor : IContentTypeDescriptor
             unit.OrderIndex = SnapshotValidator.RequireInt(fields, "orderIndex", min: 0);
         }
     }
+
+    public IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted) =>
+        SoftDeletableDescriptorHelper.FilterLive(db.Units, includePublished, includeDeleted)
+            .Select(u => new AdminContentItemDto(
+                u.Id,
+                CanonicalType,
+                u.TitleEn,
+                u.IsDeleted ? "deleted" : "published",
+                u.IsDeleted,
+                u.DeletedAt,
+                u.DeletedBy,
+                null,
+                null,
+                u.CreatedAt));
+
+    public string ExtractSnapshotTitle(string snapshotJson) =>
+        SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "titleEn", "titleAr");
 
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {

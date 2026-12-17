@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Application.Services;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
@@ -151,6 +152,26 @@ public sealed class QuizDescriptor : IContentTypeDescriptor
             }
         }
     }
+
+    public IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted) =>
+        SoftDeletableDescriptorHelper.FilterLive(db.Quizzes, includePublished, includeDeleted)
+            .Select(q => new AdminContentItemDto(
+                q.Id,
+                CanonicalType,
+                q.Title,
+                q.IsDeleted ? "deleted" : "published",
+                q.IsDeleted,
+                q.DeletedAt,
+                q.DeletedBy,
+                null,
+                null,
+                q.CreatedAt));
+
+    public string ExtractSnapshotTitle(string snapshotJson) =>
+        SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "title");
 
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -136,6 +137,26 @@ public sealed class GlossaryDescriptor : IContentTypeDescriptor
             }
         }
     }
+
+    public IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted) =>
+        SoftDeletableDescriptorHelper.FilterLive(db.GlossaryTerms, includePublished, includeDeleted)
+            .Select(g => new AdminContentItemDto(
+                g.Id,
+                CanonicalType,
+                g.TermEn,
+                g.IsDeleted ? "deleted" : "published",
+                g.IsDeleted,
+                g.DeletedAt,
+                g.DeletedBy,
+                null,
+                null,
+                g.CreatedAt));
+
+    public string ExtractSnapshotTitle(string snapshotJson) =>
+        SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "termEn", "termAr");
 
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {

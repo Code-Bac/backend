@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
@@ -85,6 +86,26 @@ public sealed class SummaryDescriptor : IContentTypeDescriptor
             summary.Content = SnapshotValidator.RequireString(fields, "content");
         }
     }
+
+    public IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted) =>
+        SoftDeletableDescriptorHelper.FilterLive(db.Summaries, includePublished, includeDeleted)
+            .Select(s => new AdminContentItemDto(
+                s.Id,
+                CanonicalType,
+                s.Content.Length <= 120 ? s.Content : s.Content.Substring(0, 120),
+                s.IsDeleted ? "deleted" : "published",
+                s.IsDeleted,
+                s.DeletedAt,
+                s.DeletedBy,
+                null,
+                null,
+                s.CreatedAt));
+
+    public string ExtractSnapshotTitle(string snapshotJson) =>
+        SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "content", "scope");
 
     private static Dictionary<string, JsonElement> ValidateAndParse(string? snapshotJson, bool isCreate)
     {

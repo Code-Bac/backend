@@ -1,3 +1,4 @@
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Infrastructure.Persistence;
 
 namespace CodeBac.Infrastructure.ContentManagement;
@@ -36,5 +37,17 @@ public interface IContentTypeDescriptor
         string snapshotJson,
         DateTime now,
         CancellationToken ct = default);
-}
 
+    /// <summary>
+    /// Returns an <see cref="IQueryable{AdminContentItemDto}"/> over published and/or soft-deleted live rows.
+    /// </summary>
+    IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted);
+
+    /// <summary>
+    /// Extracts a human-readable display title from a revision JSON snapshot.
+    /// </summary>
+    string ExtractSnapshotTitle(string snapshotJson);
+}

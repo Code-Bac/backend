@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -146,6 +147,26 @@ public sealed class ExerciseDescriptor : IContentTypeDescriptor
             AddTestCases(db, exercise.Id, testCases, now);
         }
     }
+
+    public IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted) =>
+        SoftDeletableDescriptorHelper.FilterLive(db.Exercises, includePublished, includeDeleted)
+            .Select(e => new AdminContentItemDto(
+                e.Id,
+                CanonicalType,
+                e.Title,
+                e.IsDeleted ? "deleted" : "published",
+                e.IsDeleted,
+                e.DeletedAt,
+                e.DeletedBy,
+                null,
+                null,
+                e.CreatedAt));
+
+    public string ExtractSnapshotTitle(string snapshotJson) =>
+        SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "title");
 
     private static (Dictionary<string, JsonElement> Fields, IReadOnlyList<ParsedTestCase>? TestCases) ValidateAndParse(
         string? snapshotJson,

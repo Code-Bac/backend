@@ -5,6 +5,7 @@ using CodeBac.Application.DTOs.Review;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
+using CodeBac.Infrastructure.ContentManagement;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -28,30 +29,37 @@ public record UpdateUserStatusRequest(bool IsActive);
 
 [ApiController]
 [Route("api/v1/admin")]
-[Authorize(Roles = "admin")]
-public class AdminController : ControllerBase
+[Authorize]
+public partial class AdminController : ControllerBase
 {
     private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
 
     private readonly CodeBacDbContext _db;
     private readonly IAiService _aiService;
     private readonly ICurrentUserService _currentUser;
+    private readonly IContentTypeRegistry _registry;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<AdminController> _logger;
 
     public AdminController(
         CodeBacDbContext db,
         IAiService aiService,
         ICurrentUserService currentUser,
+        IContentTypeRegistry registry,
+        TimeProvider timeProvider,
         ILogger<AdminController> logger)
     {
         _db = db;
         _aiService = aiService;
         _currentUser = currentUser;
+        _registry = registry;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
     // GET /api/v1/admin/users?page=1&pageSize=20&search=...
     [HttpGet("users")]
+    [Authorize(Roles = "admin")]
     public async Task<ActionResult<PagedResult<AdminUserDto>>> GetUsers(
         [FromQuery] int page = PagedResult.DefaultPage,
         [FromQuery] int pageSize = PagedResult.DefaultPageSize,
@@ -89,6 +97,7 @@ public class AdminController : ControllerBase
 
     // PATCH /api/v1/admin/users/{id}/status
     [HttpPatch("users/{id:guid}/status")]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> UpdateUserStatus(Guid id, [FromBody] UpdateUserStatusRequest request, CancellationToken ct)
     {
         var adminId = _currentUser.UserId;
@@ -124,6 +133,7 @@ public class AdminController : ControllerBase
 
     // DELETE /api/v1/admin/community/posts/{id}
     [HttpDelete("community/posts/{id:guid}")]
+    [Authorize(Roles = "admin")]
     public async Task<IActionResult> DeleteCommunityPost(Guid id, CancellationToken ct)
     {
         var adminId = _currentUser.UserId;
@@ -154,6 +164,7 @@ public class AdminController : ControllerBase
     // Dispatches question generation to the FastAPI service and stores every generated
     // question as a CONTENT_REVISIONS row with status = pending_review for the reviewers.
     [HttpPost("ai/generate-questions")]
+    [Authorize(Roles = "admin")]
     public async Task<ActionResult<GeneratedQuestionsResponse>> GenerateQuestions(
         [FromBody] GenerateQuestionsRequest request, CancellationToken ct)
     {

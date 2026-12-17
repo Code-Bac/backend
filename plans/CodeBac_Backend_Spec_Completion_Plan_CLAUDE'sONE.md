@@ -1054,7 +1054,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E5 · Admin content read
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /admin/content/{type}?status=&page=` for Admin and Reviewer, including pending, published, and deleted rows, with pagination and filters.
 
@@ -1955,7 +1955,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E2** — Descriptors: subjects, units, glossary
 - [x] **E3** — Descriptors: resources, summaries, questions
 - [x] **E4** — Descriptors: exercises, quizzes, mock exams
-- [ ] **E5** — Admin content read
+- [x] **E5** — Admin content read
 - [ ] **E6** — Admin content create
 - [ ] **E7** — Admin content update
 - [ ] **E8** — Admin content soft delete

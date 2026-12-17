@@ -36,3 +36,16 @@ public record RejectRevisionRequest(string Comments);
 
 /// <summary>Snapshot payload submitted for admin content creation/update.</summary>
 public record ContentSnapshotRequest(System.Text.Json.JsonElement Snapshot);
+
+/// <summary>Unified row of <c>GET /api/v1/admin/content/{type}</c> covering live, deleted, pending, and draft items.</summary>
+public record AdminContentItemDto(
+    Guid Id,
+    string EntityType,
+    string Title,
+    string Status,
+    bool IsDeleted,
+    DateTime? DeletedAt,
+    Guid? DeletedBy,
+    Guid? RevisionId,
+    int? RevisionNumber,
+    DateTime CreatedAt);

@@ -1,4 +1,5 @@
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -153,4 +154,24 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
 
         lesson.UpdatedAt = now;
     }
+
+    public IQueryable<AdminContentItemDto> QueryLiveForAdmin(
+        CodeBacDbContext db,
+        bool includePublished,
+        bool includeDeleted) =>
+        SoftDeletableDescriptorHelper.FilterLive(db.Lessons, includePublished, includeDeleted)
+            .Select(l => new AdminContentItemDto(
+                l.Id,
+                CanonicalType,
+                l.TitleEn,
+                l.IsDeleted ? "deleted" : "published",
+                l.IsDeleted,
+                l.DeletedAt,
+                l.DeletedBy,
+                null,
+                null,
+                l.CreatedAt));
+
+    public string ExtractSnapshotTitle(string snapshotJson) =>
+        SoftDeletableDescriptorHelper.ExtractTitleFromJson(snapshotJson, "titleEn", "titleAr");
 }
