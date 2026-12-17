@@ -17,6 +17,7 @@ public class CommunityPostConfiguration : IEntityTypeConfiguration<CommunityPost
         e.Property(x => x.Content).HasColumnName("content").IsRequired();
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
+        e.ConfigureSoftDelete();
         e.HasOne(x => x.User).WithMany()
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Lesson).WithMany()
@@ -36,6 +37,9 @@ public class CommunityAnswerConfiguration : IEntityTypeConfiguration<CommunityAn
         e.Property(x => x.Content).HasColumnName("content").IsRequired();
         e.Property(x => x.IsBestAnswer).HasColumnName("is_best_answer");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        e.ConfigureSoftDelete();
+        e.HasIndex(x => new { x.PostId, x.IsBestAnswer, x.CreatedAt, x.Id })
+            .HasDatabaseName("IX_COMMUNITY_ANSWERS_post_best_created");
         e.HasOne(x => x.Post).WithMany(x => x.Answers)
             .HasForeignKey(x => x.PostId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.User).WithMany()

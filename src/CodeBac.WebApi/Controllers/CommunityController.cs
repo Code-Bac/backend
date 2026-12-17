@@ -69,6 +69,71 @@ public class CommunityController : ControllerBase
         return Ok(posts);
     }
 
+    // GET /api/v1/community/posts/{id}?page=1&pageSize=20
+    [HttpGet("posts/{id:guid}")]
+    public async Task<ActionResult<PostDetailDto>> GetPostDetail(
+        Guid id,
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
+        CancellationToken ct = default)
+    {
+        PagedResult.Validate(page, pageSize);
+
+        var post = await _db.CommunityPosts
+            .AsNoTracking()
+            .Where(p => p.Id == id)
+            .Select(p => new
+            {
+                p.Id,
+                p.Title,
+                p.Content,
+                p.LessonId,
+                p.UserId,
+                AuthorName = p.User.FullName,
+                BestAnswerId = p.Answers
+                    .Where(a => a.IsBestAnswer)
+                    .Select(a => (Guid?)a.Id)
+                    .FirstOrDefault(),
+                p.CreatedAt,
+                p.UpdatedAt
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (post is null)
+        {
+            throw new NotFoundException("Post", id);
+        }
+
+        var answers = await _db.CommunityAnswers
+            .AsNoTracking()
+            .Where(a => a.PostId == id)
+            .OrderByDescending(a => a.IsBestAnswer)
+            .ThenBy(a => a.CreatedAt)
+            .ThenBy(a => a.Id)
+            .Select(a => new AnswerDto(
+                a.Id,
+                a.PostId,
+                a.UserId,
+                a.User.FullName,
+                a.Content,
+                a.IsBestAnswer,
+                a.CreatedAt))
+            .ToPagedResultAsync(page, pageSize, ct);
+
+        return Ok(new PostDetailDto(
+            post.Id,
+            post.Title,
+            post.Content,
+            post.LessonId,
+            post.UserId,
+            post.AuthorName,
+            answers.TotalCount,
+            post.BestAnswerId,
+            post.CreatedAt,
+            post.UpdatedAt,
+            answers));
+    }
+
     // POST /api/v1/community/posts
     [HttpPost("posts")]
     [Authorize(Roles = "student")]
@@ -181,7 +246,7 @@ public class CommunityController : ControllerBase
             .Include(a => a.Post)
             .FirstOrDefaultAsync(a => a.Id == id, ct);
 
-        if (answer is null)
+        if (answer is null || answer.Post is null)
         {
             throw new NotFoundException("Answer", id);
         }

@@ -899,7 +899,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C11 · Community post detail
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /community/posts/{id}` returning the post with answers in chronological order and the best answer pinned.
 
@@ -1946,7 +1946,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C8** — Tutor history
 - [x] **C9** — Recommendations endpoint
 - [x] **C10** — Gamification dashboard
-- [ ] **C11** — Community post detail
+- [x] **C11** — Community post detail
 - [ ] **C12** — Community answer moderation
 - [ ] **C13** — Unified search
 - [ ] **C14** — Progress overview
