@@ -21,11 +21,16 @@ public class CommunityController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
+    private readonly TimeProvider _timeProvider;
 
-    public CommunityController(CodeBacDbContext db, ICurrentUserService currentUser)
+    public CommunityController(
+        CodeBacDbContext db,
+        ICurrentUserService currentUser,
+        TimeProvider timeProvider)
     {
         _db = db;
         _currentUser = currentUser;
+        _timeProvider = timeProvider;
     }
 
     private Guid StudentId => _currentUser.UserId == Guid.Empty
@@ -274,5 +279,42 @@ public class CommunityController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         return Ok();
+    }
+
+    // DELETE /api/v1/community/answers/{id}
+    [HttpDelete("answers/{id:guid}")]
+    [Authorize(Roles = "admin")]
+    public async Task<IActionResult> DeleteAnswer(Guid id, CancellationToken ct = default)
+    {
+        var adminId = _currentUser.UserId;
+        if (adminId == Guid.Empty)
+        {
+            throw new ForbiddenException("Invalid administrator identity.");
+        }
+
+        var answer = await _db.CommunityAnswers
+            .FirstOrDefaultAsync(a => a.Id == id, ct);
+
+        if (answer is null)
+        {
+            throw new NotFoundException("Answer", id);
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        answer.IsDeleted = true;
+        answer.DeletedAt = now;
+        answer.DeletedBy = adminId;
+        answer.IsBestAnswer = false;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "COMMUNITY_ANSWER_DELETED",
+            Details = $"answerId={answer.Id};postId={answer.PostId}",
+            CreatedAt = now
+        });
+
+        await _db.SaveChangesAsync(ct);
+        return NoContent();
     }
 }

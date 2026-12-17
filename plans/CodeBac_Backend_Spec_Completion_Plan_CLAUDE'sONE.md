@@ -915,7 +915,7 @@ Each card is one reviewable PR. The card order matches §5.
 
 #### C12 · Community answer moderation
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `DELETE /community/answers/{id}` for admin moderation with a soft delete and audit entry.
 
@@ -1947,7 +1947,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **C9** — Recommendations endpoint
 - [x] **C10** — Gamification dashboard
 - [x] **C11** — Community post detail
-- [ ] **C12** — Community answer moderation
+- [x] **C12** — Community answer moderation
 - [ ] **C13** — Unified search
 - [ ] **C14** — Progress overview
 - [ ] **C15** — Parent dashboard alias
