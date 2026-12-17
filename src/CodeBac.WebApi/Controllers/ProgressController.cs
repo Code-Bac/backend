@@ -32,6 +32,39 @@ public class ProgressController : ControllerBase
         ? throw new ForbiddenException("Invalid student identity.")
         : _currentUser.UserId;
 
+    // GET /api/v1/recommendations?page=1&pageSize=20
+    [HttpGet("/api/v1/recommendations")]
+    public async Task<ActionResult<PagedResult<RecommendationDto>>> GetRecommendations(
+        [FromQuery] int page = PagedResult.DefaultPage,
+        [FromQuery] int pageSize = PagedResult.DefaultPageSize,
+        CancellationToken ct = default)
+    {
+        PagedResult.Validate(page, pageSize);
+        var studentId = StudentId;
+
+        var recommendations = await _db.LearningRecommendations
+            .AsNoTracking()
+            .Where(r => r.StudentId == studentId
+                        && !r.Lesson.IsDeleted
+                        && !r.Lesson.Unit.IsDeleted
+                        && !r.Lesson.Unit.Subject.IsDeleted)
+            .OrderByDescending(r => r.CreatedAt)
+            .ThenByDescending(r => r.Id)
+            .Select(r => new RecommendationDto(
+                r.Id,
+                r.LessonId,
+                r.Lesson.TitleAr,
+                r.Lesson.TitleEn,
+                r.Lesson.UnitId,
+                r.Lesson.Unit.TitleAr,
+                r.Lesson.Unit.TitleEn,
+                r.Reason,
+                r.CreatedAt))
+            .ToPagedResultAsync(page, pageSize, ct);
+
+        return Ok(recommendations);
+    }
+
     // GET /api/v1/progress/weak-topics?page=1&pageSize=20
     [HttpGet("weak-topics")]
     public async Task<ActionResult<PagedResult<WeakTopicDto>>> GetWeakTopics(
