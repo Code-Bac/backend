@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Exercises;
+using CodeBac.Application.DTOs.Review;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
@@ -216,5 +218,85 @@ public class ConcurrencyRaceTests : IClassFixture<TestWebApplicationFactory>
             .AsNoTracking()
             .FirstAsync(p => p.StudentId == studentId);
         profile.TotalPoints.Should().Be(10, "the profile balance must not double-count the bonus");
+    }
+
+    [Fact]
+    public async Task ConcurrentApproval_ProducesOneWinnerAndZeroDuplicateEntities()
+    {
+        Guid adminId;
+        Guid reviewerId;
+        ContentTypeTestMatrix.Prerequisites prereqs;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            adminId = await ContentTypeTestMatrix.SeedUserAsync(db, UserRole.Admin, "race_app");
+            reviewerId = await ContentTypeTestMatrix.SeedUserAsync(db, UserRole.Reviewer, "race_app");
+            prereqs = await ContentTypeTestMatrix.SeedPrerequisitesAsync(db);
+        }
+
+        var token = $"raceapp_{Guid.NewGuid():N}";
+        var adminClient = _factory.CreateAuthenticatedClient(adminId, "admin");
+        var createResp = await adminClient.PostAsJsonAsync(
+            "/api/v1/admin/content/quiz",
+            ContentTypeTestMatrix.BuildCreatePayload("quiz", prereqs, token));
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var rev = await createResp.Content.ReadFromJsonAsync<RevisionSummaryDto>(TestJson.Options);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(async i =>
+        {
+            using var client = _factory.CreateAuthenticatedClient(reviewerId, "reviewer");
+            return await client.PostAsJsonAsync(
+                $"/api/v1/review/revisions/{rev!.RevisionId}/approve",
+                new { comments = $"Race {i}" });
+        }));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.NoContent).Should().Be(1);
+        responses.Count(r => r.StatusCode == HttpStatusCode.Conflict).Should().Be(5);
+
+        using var verifyDb = GetDbContext();
+        (await verifyDb.Quizzes.AsNoTracking().CountAsync(q => q.LessonId == prereqs.LessonId && q.Title == $"Quiz {token}"))
+            .Should().Be(1);
+        (await verifyDb.ContentReviews.AsNoTracking().CountAsync(rv => rv.RevisionId == rev!.RevisionId))
+            .Should().Be(1);
+        (await verifyDb.ContentReindexQueue.AsNoTracking().CountAsync(q => q.RevisionId == rev!.RevisionId))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConcurrentSoftDelete_AndRestore_WriteSingleAuditRowEach()
+    {
+        Guid adminId;
+        Guid lessonId;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            adminId = await ContentTypeTestMatrix.SeedUserAsync(db, UserRole.Admin, "race_del");
+            var prereqs = await ContentTypeTestMatrix.SeedPrerequisitesAsync(db);
+            lessonId = prereqs.LessonId;
+        }
+
+        var deleteResponses = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
+        {
+            using var client = _factory.CreateAuthenticatedClient(adminId, "admin");
+            return await client.DeleteAsync($"/api/v1/admin/content/lesson/{lessonId}");
+        }));
+
+        deleteResponses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.NoContent);
+
+        var restoreResponses = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
+        {
+            using var client = _factory.CreateAuthenticatedClient(adminId, "admin");
+            return await client.PostAsync($"/api/v1/admin/content/lesson/{lessonId}/restore", null);
+        }));
+
+        restoreResponses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.NoContent);
+
+        await using var verifyDb = GetDbContext();
+        (await verifyDb.AuditLogs.AsNoTracking()
+                .CountAsync(a => a.UserId == adminId && a.Action == "CONTENT_SOFT_DELETED" && a.Details!.Contains(lessonId.ToString())))
+            .Should().Be(1, "advisory lock must ensure concurrent soft deletes emit at most one audit entry");
+        (await verifyDb.AuditLogs.AsNoTracking()
+                .CountAsync(a => a.UserId == adminId && a.Action == "CONTENT_RESTORED" && a.Details!.Contains(lessonId.ToString())))
+            .Should().Be(1, "advisory lock must ensure concurrent restores emit at most one audit entry");
     }
 }

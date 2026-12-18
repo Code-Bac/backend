@@ -1270,7 +1270,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E15 · Admin transactionality and concurrency
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Make approval atomic and concurrency-safe.
 
@@ -1967,7 +1967,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E12** — Request-changes and resubmit
 - [x] **E13** — Audit log read
 - [x] **E14** — Reviewer administration
-- [ ] **E15** — Admin transactionality and concurrency
+- [x] **E15** — Admin transactionality and concurrency
 - [ ] **E16** — Admin surface regression matrix
 - [ ] **D4** — AI code review retrieval
 - [ ] **D5** — AI question generator hardening

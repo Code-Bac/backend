@@ -236,7 +236,7 @@ public partial class AdminController
     }
 
     // DELETE /api/v1/admin/content/{type}/{id}
-    // Idempotent soft delete that preserves audit history without creating duplicate audit entries on repeat calls.
+    // Idempotent soft delete under advisory lock + transaction so concurrent calls preserve original metadata and audit once.
     [HttpDelete("content/{type}/{id:guid}")]
     [Authorize(Roles = "admin")]
     public async Task<IActionResult> SoftDeleteAdminContent(
@@ -247,6 +247,9 @@ public partial class AdminController
         var descriptor = _registry.Resolve(type);
         var adminId = RequireAdmin();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await ContentRevisionHelper.AcquireContentLockAsync(_db, descriptor.CanonicalType, id, ct);
 
         var result = await descriptor.SoftDeleteAsync(_db, id, adminId, now, ct);
         if (result == SoftDeleteResult.NotFound)
@@ -273,11 +276,12 @@ public partial class AdminController
             await _db.SaveChangesAsync(ct);
         }
 
+        await tx.CommitAsync(ct);
         return NoContent();
     }
 
     // POST /api/v1/admin/content/{type}/{id}/restore
-    // Idempotent restore that clears soft-delete metadata and writes an audit entry only when restoring a deleted entity.
+    // Idempotent restore under advisory lock + transaction so concurrent restores emit at most one audit entry.
     [HttpPost("content/{type}/{id:guid}/restore")]
     [Authorize(Roles = "admin")]
     public async Task<IActionResult> RestoreAdminContent(
@@ -288,6 +292,9 @@ public partial class AdminController
         var descriptor = _registry.Resolve(type);
         var adminId = RequireAdmin();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await ContentRevisionHelper.AcquireContentLockAsync(_db, descriptor.CanonicalType, id, ct);
 
         var result = await descriptor.RestoreAsync(_db, id, ct);
         if (result == RestoreResult.NotFound)
@@ -313,6 +320,7 @@ public partial class AdminController
             await _db.SaveChangesAsync(ct);
         }
 
+        await tx.CommitAsync(ct);
         return NoContent();
     }
 
