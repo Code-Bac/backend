@@ -1220,7 +1220,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E13 · Audit log read
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add `GET /admin/audit-log?page=` and ensure every admin and review action writes an `AuditLog` row with the correlation id.
 
@@ -1965,7 +1965,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E11b** — Revision diff
 - [x] **E11c** — Re-index marker
 - [x] **E12** — Request-changes and resubmit
-- [ ] **E13** — Audit log read
+- [x] **E13** — Audit log read
 - [ ] **E14** — Reviewer administration
 - [ ] **E15** — Admin transactionality and concurrency
 - [ ] **E16** — Admin surface regression matrix

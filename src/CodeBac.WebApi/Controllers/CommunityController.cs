@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Community;
 using CodeBac.Application.Interfaces;
@@ -19,6 +20,8 @@ namespace CodeBac.WebApi.Controllers;
 [Authorize]
 public class CommunityController : ControllerBase
 {
+    private static readonly JsonSerializerOptions AuditJsonOptions = new(JsonSerializerDefaults.Web);
+
     private readonly CodeBacDbContext _db;
     private readonly ICurrentUserService _currentUser;
     private readonly TimeProvider _timeProvider;
@@ -310,7 +313,12 @@ public class CommunityController : ControllerBase
         {
             UserId = adminId,
             Action = "COMMUNITY_ANSWER_DELETED",
-            Details = $"answerId={answer.Id};postId={answer.PostId}",
+            Details = JsonSerializer.Serialize(new
+            {
+                answerId = answer.Id,
+                postId = answer.PostId,
+                correlationId = CorrelationContext.Current
+            }, AuditJsonOptions),
             CreatedAt = now
         });
 

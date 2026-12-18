@@ -113,15 +113,20 @@ public partial class AdminController : ControllerBase
             throw new AppException("Administrators cannot suspend themselves.", "SELF_SUSPENSION", 400);
         }
 
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
         user.IsActive = request.IsActive;
-        await _db.SaveChangesAsync(ct);
 
         _db.AuditLogs.Add(new AuditLog
         {
             UserId = adminId,
             Action = request.IsActive ? "USER_ACTIVATED" : "USER_SUSPENDED",
-            Details = $"target={id}",
-            CreatedAt = DateTime.UtcNow
+            Details = JsonSerializer.Serialize(new
+            {
+                targetUserId = id,
+                isActive = request.IsActive,
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = now
         });
         await _db.SaveChangesAsync(ct);
 
@@ -151,8 +156,12 @@ public partial class AdminController : ControllerBase
         {
             UserId = adminId,
             Action = "COMMUNITY_POST_DELETED",
-            Details = $"post={id}",
-            CreatedAt = DateTime.UtcNow
+            Details = JsonSerializer.Serialize(new
+            {
+                postId = id,
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
         });
 
         await _db.SaveChangesAsync(ct);
@@ -225,6 +234,21 @@ public partial class AdminController : ControllerBase
             _db.ContentRevisions.Add(revision);
             revisionIds.Add(revision.Id);
         }
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "AI_QUESTIONS_GENERATED",
+            Details = JsonSerializer.Serialize(new
+            {
+                lessonId = request.LessonId,
+                requested = request.Count,
+                created = revisionIds.Count,
+                revisionIds,
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
+        });
 
         await _db.SaveChangesAsync(ct);
 
