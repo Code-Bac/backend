@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Admin;
 using CodeBac.Application.DTOs.Assessments;
 using CodeBac.Application.DTOs.Gamification;
 using CodeBac.Application.DTOs.Progress;

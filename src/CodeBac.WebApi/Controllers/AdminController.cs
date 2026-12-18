@@ -1,31 +1,20 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Admin;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.DTOs.Review;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.ContentManagement;
+using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
-
-/// <summary>Row of the admin user list.</summary>
-public record AdminUserDto(
-    Guid UserId,
-    string FullName,
-    string Email,
-    string Role,
-    bool EmailVerified,
-    bool IsActive,
-    int TotalPoints,
-    DateTime CreatedAt);
-
-/// <summary>Body of <c>PATCH /api/v1/admin/users/{id}/status</c>.</summary>
-public record UpdateUserStatusRequest(bool IsActive);
 
 [ApiController]
 [Route("api/v1/admin")]
@@ -35,6 +24,7 @@ public partial class AdminController : ControllerBase
     private static readonly JsonSerializerOptions SnapshotOptions = new(JsonSerializerDefaults.Web);
 
     private readonly CodeBacDbContext _db;
+    private readonly UserManager<AppUser> _userManager;
     private readonly IAiService _aiService;
     private readonly ICurrentUserService _currentUser;
     private readonly IContentTypeRegistry _registry;
@@ -43,6 +33,7 @@ public partial class AdminController : ControllerBase
 
     public AdminController(
         CodeBacDbContext db,
+        UserManager<AppUser> userManager,
         IAiService aiService,
         ICurrentUserService currentUser,
         IContentTypeRegistry registry,
@@ -50,6 +41,7 @@ public partial class AdminController : ControllerBase
         ILogger<AdminController> logger)
     {
         _db = db;
+        _userManager = userManager;
         _aiService = aiService;
         _currentUser = currentUser;
         _registry = registry;
@@ -57,20 +49,45 @@ public partial class AdminController : ControllerBase
         _logger = logger;
     }
 
-    // GET /api/v1/admin/users?page=1&pageSize=20&search=...
+    // GET /api/v1/admin/users?page=1&pageSize=20&search=...&role=...
     [HttpGet("users")]
     [Authorize(Roles = "admin")]
     public async Task<ActionResult<PagedResult<AdminUserDto>>> GetUsers(
         [FromQuery] int page = PagedResult.DefaultPage,
         [FromQuery] int pageSize = PagedResult.DefaultPageSize,
         [FromQuery] string? search = null,
+        [FromQuery] string? role = null,
         CancellationToken ct = default)
     {
         PagedResult.Validate(page, pageSize);
 
+        UserRole? roleFilter = null;
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            roleFilter = role.Trim().ToLowerInvariant() switch
+            {
+                "student" => UserRole.Student,
+                "parent" => UserRole.Parent,
+                "admin" => UserRole.Admin,
+                "reviewer" => UserRole.Reviewer,
+                _ => throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["role"] = ["Role filter must be one of: student, parent, admin, reviewer."]
+                    },
+                    ErrorCodes.ValidationError)
+            };
+        }
+
         var query = _db.Users
             .AsNoTracking()
             .AsQueryable();
+
+        if (roleFilter.HasValue)
+        {
+            query = query.Where(u => u.Role == roleFilter.Value);
+        }
 
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -89,52 +106,23 @@ public partial class AdminController : ControllerBase
                 u.EmailVerified,
                 u.IsActive,
                 u.StudentProfile != null ? u.StudentProfile.TotalPoints : 0,
-                u.CreatedAt))
+                u.CreatedAt,
+                u.IsActive ? "active" : "suspended"))
             .ToPagedResultAsync(page, pageSize, ct);
 
         return Ok(result);
     }
 
-    // PATCH /api/v1/admin/users/{id}/status
+    // PATCH /api/v1/admin/users/{id}/status (legacy alias)
     [HttpPatch("users/{id:guid}/status")]
     [Authorize(Roles = "admin")]
-    public async Task<IActionResult> UpdateUserStatus(Guid id, [FromBody] UpdateUserStatusRequest request, CancellationToken ct)
-    {
-        var adminId = _currentUser.UserId;
-
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
-        if (user == null)
-        {
-            throw new NotFoundException("User", id);
-        }
-
-        if (user.Id == adminId && !request.IsActive)
-        {
-            throw new AppException("Administrators cannot suspend themselves.", "SELF_SUSPENSION", 400);
-        }
-
-        var now = _timeProvider.GetUtcNow().UtcDateTime;
-        user.IsActive = request.IsActive;
-
-        _db.AuditLogs.Add(new AuditLog
-        {
-            UserId = adminId,
-            Action = request.IsActive ? "USER_ACTIVATED" : "USER_SUSPENDED",
-            Details = JsonSerializer.Serialize(new
-            {
-                targetUserId = id,
-                isActive = request.IsActive,
-                correlationId = CorrelationContext.Current
-            }, SnapshotOptions),
-            CreatedAt = now
-        });
-        await _db.SaveChangesAsync(ct);
-
-        _logger.LogInformation("User {TargetUser} {State} by admin {AdminId}.",
-            id, request.IsActive ? "activated" : "suspended", adminId);
-
-        return NoContent();
-    }
+    public Task<IActionResult> UpdateUserStatus(Guid id, [FromBody] UpdateUserStatusRequest request, CancellationToken ct) =>
+        SetUserActiveStateAsync(
+            id,
+            request.IsActive,
+            request.IsActive ? "USER_ACTIVATED" : "USER_SUSPENDED",
+            ErrorCodes.SelfSuspension,
+            ct);
 
     // DELETE /api/v1/admin/community/posts/{id}
     [HttpDelete("community/posts/{id:guid}")]

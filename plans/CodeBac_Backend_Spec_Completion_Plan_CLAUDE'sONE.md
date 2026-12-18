@@ -1236,7 +1236,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E14 · Reviewer administration
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Complete the admin user surface: user listing with role filtering, the three account-status routes, and Reviewer provisioning.
 
@@ -1966,7 +1966,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E11c** — Re-index marker
 - [x] **E12** — Request-changes and resubmit
 - [x] **E13** — Audit log read
-- [ ] **E14** — Reviewer administration
+- [x] **E14** — Reviewer administration
 - [ ] **E15** — Admin transactionality and concurrency
 - [ ] **E16** — Admin surface regression matrix
 - [ ] **D4** — AI code review retrieval

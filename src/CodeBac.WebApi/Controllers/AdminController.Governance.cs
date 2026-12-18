@@ -1,6 +1,11 @@
+using System.Data;
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Admin;
 using CodeBac.Application.DTOs.Review;
+using CodeBac.Domain.Entities;
+using CodeBac.Domain.Enums;
+using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -104,6 +109,273 @@ public partial class AdminController
         }
 
         return null;
+    }
+
+    // POST /api/v1/admin/users/{id}/suspend
+    [HttpPost("users/{id:guid}/suspend")]
+    [Authorize(Roles = "admin")]
+    public Task<IActionResult> SuspendUser(Guid id, CancellationToken ct = default) =>
+        SetUserActiveStateAsync(id, isActive: false, "USER_SUSPENDED", ErrorCodes.ValidationError, ct);
+
+    // POST /api/v1/admin/users/{id}/ban
+    [HttpPost("users/{id:guid}/ban")]
+    [Authorize(Roles = "admin")]
+    public Task<IActionResult> BanUser(Guid id, CancellationToken ct = default) =>
+        SetUserActiveStateAsync(id, isActive: false, "USER_BANNED", ErrorCodes.ValidationError, ct);
+
+    // POST /api/v1/admin/users/{id}/reactivate
+    [HttpPost("users/{id:guid}/reactivate")]
+    [Authorize(Roles = "admin")]
+    public Task<IActionResult> ReactivateUser(Guid id, CancellationToken ct = default) =>
+        SetUserActiveStateAsync(id, isActive: true, "USER_REACTIVATED", ErrorCodes.ValidationError, ct);
+
+    // POST /api/v1/admin/users/{id}/promote-reviewer
+    [HttpPost("users/{id:guid}/promote-reviewer")]
+    [Authorize(Roles = "admin")]
+    public async Task<ActionResult<AdminUserDto>> PromoteToReviewer(Guid id, CancellationToken ct = default)
+    {
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext('user-role:' || {id}));", ct);
+
+        var user = await _db.Users
+            .Include(u => u.StudentProfile)
+            .FirstOrDefaultAsync(u => u.Id == id, ct);
+
+        if (user is null)
+        {
+            throw new NotFoundException("User", id);
+        }
+
+        var appUser = await _userManager.FindByIdAsync(id.ToString());
+        if (appUser is not null)
+        {
+            var currentRoles = await _userManager.GetRolesAsync(appUser);
+            var rolesToRemove = currentRoles
+                .Where(r => !string.Equals(r, nameof(UserRole.Reviewer), StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
+            if (rolesToRemove.Length > 0)
+            {
+                var removeResult = await _userManager.RemoveFromRolesAsync(appUser, rolesToRemove);
+                if (!removeResult.Succeeded)
+                {
+                    var msg = string.Join("; ", removeResult.Errors.Select(e => e.Description));
+                    throw new InvalidOperationException($"Failed to remove existing roles from user '{id}': {msg}");
+                }
+            }
+
+            if (!currentRoles.Any(r => string.Equals(r, nameof(UserRole.Reviewer), StringComparison.OrdinalIgnoreCase)))
+            {
+                var addResult = await _userManager.AddToRoleAsync(appUser, nameof(UserRole.Reviewer));
+                if (!addResult.Succeeded)
+                {
+                    var msg = string.Join("; ", addResult.Errors.Select(e => e.Description));
+                    throw new InvalidOperationException($"Failed to assign Reviewer role to user '{id}': {msg}");
+                }
+            }
+        }
+
+        if (user.Role != UserRole.Reviewer)
+        {
+            var previousRole = user.Role.ToString().ToLowerInvariant();
+            user.Role = UserRole.Reviewer;
+
+            _db.AuditLogs.Add(new AuditLog
+            {
+                UserId = adminId,
+                Action = "USER_PROMOTED_TO_REVIEWER",
+                Details = JsonSerializer.Serialize(new
+                {
+                    targetUserId = id,
+                    previousRole,
+                    newRole = "reviewer",
+                    correlationId = CorrelationContext.Current
+                }, SnapshotOptions),
+                CreatedAt = now
+            });
+        }
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return Ok(new AdminUserDto(
+            user.Id,
+            user.FullName,
+            user.Email,
+            user.Role.ToString().ToLowerInvariant(),
+            user.EmailVerified,
+            user.IsActive,
+            user.StudentProfile?.TotalPoints ?? 0,
+            user.CreatedAt,
+            user.IsActive ? "active" : "suspended"));
+    }
+
+    // POST /api/v1/admin/reviewers
+    [HttpPost("reviewers")]
+    [Authorize(Roles = "admin")]
+    public async Task<ActionResult<ReviewerAccountDto>> CreateReviewer(
+        [FromBody] CreateReviewerRequest request,
+        CancellationToken ct = default)
+    {
+        var adminId = RequireAdmin();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (request is null || string.IsNullOrWhiteSpace(request.FullName))
+        {
+            errors["fullName"] = ["Full name is required."];
+        }
+        if (request is null || string.IsNullOrWhiteSpace(request.Email) || !request.Email.Contains('@', StringComparison.Ordinal))
+        {
+            errors["email"] = ["A valid email address is required."];
+        }
+        if (request is null || string.IsNullOrEmpty(request.Password))
+        {
+            errors["password"] = ["Password is required."];
+        }
+        if (errors.Count > 0)
+        {
+            throw new ValidationAppException("One or more validation errors occurred.", errors, ErrorCodes.ValidationError);
+        }
+
+        var email = request!.Email.Trim();
+        var normalizedEmail = email.ToLowerInvariant();
+        var fullName = request.FullName.Trim();
+
+        if (await _userManager.FindByEmailAsync(email) is not null ||
+            await _db.Users.AnyAsync(u => u.Email.ToLower() == normalizedEmail, ct))
+        {
+            throw new ConflictException("Email address is already registered.", ErrorCodes.EmailAlreadyRegistered);
+        }
+
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+        var appUser = new AppUser
+        {
+            Id = Guid.NewGuid(),
+            UserName = email,
+            Email = email,
+            FullName = fullName,
+            EmailConfirmed = true
+        };
+
+        var createResult = await _userManager.CreateAsync(appUser, request.Password);
+        if (!createResult.Succeeded)
+        {
+            if (createResult.Errors.Any(e =>
+                    e.Code is "DuplicateEmail" or "DuplicateUserName"))
+            {
+                throw new ConflictException("Email address is already registered.", ErrorCodes.EmailAlreadyRegistered);
+            }
+
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["password"] = createResult.Errors.Select(e => e.Description).ToArray()
+                },
+                ErrorCodes.ValidationError);
+        }
+
+        var roleResult = await _userManager.AddToRoleAsync(appUser, nameof(UserRole.Reviewer));
+        if (!roleResult.Succeeded)
+        {
+            var msg = string.Join("; ", roleResult.Errors.Select(e => e.Description));
+            throw new InvalidOperationException($"Failed to assign Reviewer role: {msg}");
+        }
+
+        _db.Users.Add(new User
+        {
+            Id = appUser.Id,
+            FullName = fullName,
+            Email = email,
+            Role = UserRole.Reviewer,
+            EmailVerified = true,
+            IsActive = true,
+            CreatedAt = now
+        });
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "REVIEWER_CREATED",
+            Details = JsonSerializer.Serialize(new
+            {
+                targetUserId = appUser.Id,
+                email,
+                role = "reviewer",
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = now
+        });
+
+        await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+
+        return StatusCode(StatusCodes.Status201Created, new ReviewerAccountDto(
+            appUser.Id,
+            fullName,
+            email,
+            "reviewer",
+            true,
+            now));
+    }
+
+    private async Task<IActionResult> SetUserActiveStateAsync(
+        Guid id,
+        bool isActive,
+        string auditAction,
+        string selfErrorCode,
+        CancellationToken ct)
+    {
+        var adminId = RequireAdmin();
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null)
+        {
+            throw new NotFoundException("User", id);
+        }
+
+        if (user.Id == adminId && !isActive)
+        {
+            if (selfErrorCode == ErrorCodes.ValidationError)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["userId"] = ["Administrators cannot suspend or ban themselves."]
+                    },
+                    ErrorCodes.ValidationError);
+            }
+
+            throw new AppException("Administrators cannot suspend themselves.", selfErrorCode, StatusCodes.Status400BadRequest);
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        user.IsActive = isActive;
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = auditAction,
+            Details = JsonSerializer.Serialize(new
+            {
+                targetUserId = id,
+                isActive,
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = now
+        });
+
+        await _db.SaveChangesAsync(ct);
+
+        _logger.LogInformation("User {TargetUser} {Action} by admin {AdminId}.", id, auditAction, adminId);
+        return NoContent();
     }
 }
 
