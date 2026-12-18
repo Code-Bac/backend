@@ -1291,7 +1291,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### E16 · Admin surface regression matrix
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add the cross-type regression matrix covering RBAC, validation, publish gating, restore, audit, diff, and request-changes for all ten types. This complements, and does not replace, the per-task tests.
 
@@ -1968,7 +1968,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E13** — Audit log read
 - [x] **E14** — Reviewer administration
 - [x] **E15** — Admin transactionality and concurrency
-- [ ] **E16** — Admin surface regression matrix
+- [x] **E16** — Admin surface regression matrix
 - [ ] **D4** — AI code review retrieval
 - [ ] **D5** — AI question generator hardening
 - [ ] **D6** — Step-by-step solver
