@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using CodeBac.Application.Common;
@@ -409,6 +410,8 @@ public class AuthController : ControllerBase
         if (appUser == null)
             throw new AppException("User not found.", ErrorCodes.ResourceNotFound, StatusCodes.Status400BadRequest);
 
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
         var result = await _userManager.ConfirmEmailAsync(appUser, token);
         if (!result.Succeeded) ThrowIdentityError(result);
 
@@ -418,6 +421,8 @@ public class AuthController : ControllerBase
             domainUser.EmailVerified = true;
             await _db.SaveChangesAsync(ct);
         }
+
+        await tx.CommitAsync(ct);
 
         return Ok(new { message = "Email confirmed successfully." });
     }
@@ -440,11 +445,13 @@ public class AuthController : ControllerBase
         if (appUser == null)
             throw new AppException("Authentication is required.", ErrorCodes.Unauthorized, StatusCodes.Status401Unauthorized);
 
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
         var result = await _userManager.ChangePasswordAsync(appUser, dto.CurrentPassword, dto.NewPassword);
         if (!result.Succeeded) ThrowIdentityError(result);
 
         Guid? currentFamilyId = null;
-        if (Request.Cookies.TryGetValue("refresh_token", out var rawToken) && !string.IsNullOrWhiteSpace(rawToken))
+        if (Request.Cookies.TryGetValue(RefreshCookieOptions.CookieName, out var rawToken) && !string.IsNullOrWhiteSpace(rawToken))
         {
             var currentHash = _tokenService.HashToken(rawToken);
             currentFamilyId = await _db.RefreshTokens
@@ -457,6 +464,8 @@ public class AuthController : ControllerBase
         await _db.RefreshTokens
             .Where(r => r.UserId == appUser.Id && !r.IsRevoked && (currentFamilyId == null || r.FamilyId != currentFamilyId.Value))
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true), ct);
+
+        await tx.CommitAsync(ct);
 
         return NoContent();
     }
@@ -483,6 +492,8 @@ public class AuthController : ControllerBase
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null) return NoContent();
 
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
         var result = await _userManager.ResetPasswordAsync(appUser, dto.Token, dto.NewPassword);
         if (!result.Succeeded) ThrowIdentityError(result);
 
@@ -490,6 +501,8 @@ public class AuthController : ControllerBase
         var tokens = await _db.RefreshTokens.Where(r => r.UserId == appUser.Id && !r.IsRevoked).ToListAsync(ct);
         foreach (var t in tokens) t.IsRevoked = true;
         await _db.SaveChangesAsync(ct);
+
+        await tx.CommitAsync(ct);
 
         return NoContent();
     }

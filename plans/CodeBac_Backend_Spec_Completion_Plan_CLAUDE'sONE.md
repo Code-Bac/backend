@@ -1421,7 +1421,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### F4 · Reliability
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Ensure multi-table operations use one transaction and the isolation level required by §6.3 (or a documented advisory-lock equivalent).
 
@@ -1975,7 +1975,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **F1** — HTTP resilience for AI and runner
 - [x] **F2** — Rate limiting
 - [x] **F3** — Security hardening
-- [ ] **F4** — Reliability
+- [x] **F4** — Reliability
 - [ ] **F5** — Performance
 - [ ] **F6** — Observability
 - [ ] **G2** — Concurrency suite

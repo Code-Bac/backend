@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Community;
@@ -250,22 +251,36 @@ public class CommunityController : ControllerBase
     {
         var studentId = StudentId;
 
-        var answer = await _db.CommunityAnswers
-            .Include(a => a.Post)
-            .FirstOrDefaultAsync(a => a.Id == id, ct);
+        var answerMeta = await _db.CommunityAnswers
+            .AsNoTracking()
+            .Where(a => a.Id == id)
+            .Select(a => new { a.Id, a.PostId, PostAuthorId = a.Post.UserId })
+            .FirstOrDefaultAsync(ct);
 
-        if (answer is null || answer.Post is null)
+        if (answerMeta is null)
         {
             throw new NotFoundException("Answer", id);
         }
 
-        if (answer.Post.UserId != studentId)
+        if (answerMeta.PostAuthorId != studentId)
         {
             throw new ForbiddenException("Only the post author can mark a best answer.");
         }
 
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await _db.AcquireAdvisoryLockAsync($"community-best:{answerMeta.PostId}", ct);
+
+        var answer = await _db.CommunityAnswers
+            .FirstOrDefaultAsync(a => a.Id == id && a.PostId == answerMeta.PostId, ct);
+
+        if (answer is null)
+        {
+            throw new NotFoundException("Answer", id);
+        }
+
         if (answer.IsBestAnswer)
         {
+            await tx.RollbackAsync(ct);
             return Ok();
         }
 
@@ -280,6 +295,7 @@ public class CommunityController : ControllerBase
 
         answer.IsBestAnswer = true;
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         return Ok();
     }

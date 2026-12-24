@@ -79,4 +79,24 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
         modelBuilder.HasPostgresExtension("pg_trgm");
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CodeBacDbContext).Assembly);
     }
+
+    /// <summary>
+    /// Acquires a transaction-scoped PostgreSQL advisory lock for <paramref name="lockKey"/>.
+    /// Combined with <see cref="System.Data.IsolationLevel.ReadCommitted"/>, this implements the §6.3
+    /// entity-scoped serialization invariant without causing false-positive SSI serialization aborts
+    /// across unrelated rows. Must be called inside an active database transaction.
+    /// </summary>
+    public Task AcquireAdvisoryLockAsync(string lockKey, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lockKey);
+        if (Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "AcquireAdvisoryLockAsync must be called inside an active database transaction.");
+        }
+
+        return Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtext({lockKey}));",
+            ct);
+    }
 }
