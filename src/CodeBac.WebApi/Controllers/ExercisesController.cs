@@ -163,13 +163,15 @@ public class ExercisesController : ControllerBase
                 s.Status.ToString(),
                 s.IsCorrect,
                 s.SubmittedCode,
-                s.AiFeedback == ExerciseSubmission.AiFeedbackPending
-                    || s.AiFeedback == ExerciseSubmission.AiFeedbackProcessing
-                    ? "pending"
-                    : string.IsNullOrWhiteSpace(s.AiFeedback)
-                        || s.AiFeedback == ExerciseSubmission.AiFeedbackUnavailable
-                        ? "unavailable"
-                        : "available",
+                !s.IsCorrect
+                    ? "unavailable"
+                    : s.AiFeedback == ExerciseSubmission.AiFeedbackPending
+                        || s.AiFeedback == ExerciseSubmission.AiFeedbackProcessing
+                        ? "pending"
+                        : string.IsNullOrWhiteSpace(s.AiFeedback)
+                            || s.AiFeedback == ExerciseSubmission.AiFeedbackUnavailable
+                            ? "unavailable"
+                            : "available",
                 s.SubmittedAt))
             .ToPagedResultAsync(page, pageSize, ct);
 
@@ -212,7 +214,7 @@ public class ExercisesController : ControllerBase
             submission.Status.ToString(),
             submission.IsCorrect,
             submission.SubmittedCode,
-            submission.GetReviewState(),
+            submission.IsCorrect ? submission.GetReviewState() : "unavailable",
             submission.SubmittedAt));
     }
 
@@ -238,7 +240,7 @@ public class ExercisesController : ControllerBase
         var row = await _db.ExerciseSubmissions
             .AsNoTracking()
             .Where(s => s.Id == submissionId && s.ExerciseId == id && s.StudentId == studentId)
-            .Select(s => new { s.Id, s.ExerciseId, s.AiFeedback })
+            .Select(s => new { s.Id, s.ExerciseId, s.IsCorrect, s.AiFeedback })
             .FirstOrDefaultAsync(ct);
 
         if (row is null)
@@ -246,7 +248,9 @@ public class ExercisesController : ControllerBase
             throw new NotFoundException("Submission", submissionId);
         }
 
-        var state = ExerciseSubmission.GetReviewState(row.AiFeedback);
+        var state = row.IsCorrect
+            ? ExerciseSubmission.GetReviewState(row.AiFeedback)
+            : "unavailable";
         return Ok(new SubmissionReviewDto(
             row.Id,
             row.ExerciseId,

@@ -1311,7 +1311,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### D4 · AI code review retrieval
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Store AI feedback for correct submissions and expose it through C2 as `pending`, `available`, or `unavailable`.
 
@@ -1969,7 +1969,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E14** — Reviewer administration
 - [x] **E15** — Admin transactionality and concurrency
 - [x] **E16** — Admin surface regression matrix
-- [ ] **D4** — AI code review retrieval
+- [x] **D4** — AI code review retrieval
 - [ ] **D5** — AI question generator hardening
 - [ ] **D6** — Step-by-step solver
 - [ ] **F1** — HTTP resilience for AI and runner

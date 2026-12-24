@@ -88,15 +88,36 @@ public class AiFeedbackWorker : BackgroundService
 
         var submission = await db.ExerciseSubmissions
             .Include(s => s.Exercise)
+                .ThenInclude(e => e.TestCases)
             .FirstOrDefaultAsync(s => s.Id == submissionId, ct);
 
         if (submission == null) return true;
 
+        if (!submission.ShouldRequestAiReview())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE ""EXERCISE_SUBMISSIONS""
+                SET ai_feedback = NULL,
+                    ai_lease_token = NULL,
+                    ai_lease_until = NULL
+                WHERE submission_id = {submission.Id} AND ai_lease_token = {workerToken};", ct);
+            return true;
+        }
+
         try
         {
             var exerciseDesc = submission.Exercise?.Description ?? "Python coding exercise";
+            var testResults = (submission.Exercise?.TestCases ?? [])
+                .OrderBy(tc => tc.OrderIndex)
+                .Select(tc => new CodeReviewTestResultDto(
+                    Input: tc.IsHidden ? null : tc.Input,
+                    ExecutionStatus: "Success",
+                    Passed: true,
+                    IsHidden: tc.IsHidden))
+                .ToList();
+
             var review = await aiService.ReviewCodeAsync(
-                new CodeReviewRequestDto(exerciseDesc, "python", submission.SubmittedCode, []),
+                new CodeReviewRequestDto(exerciseDesc, "python", submission.SubmittedCode, testResults),
                 ct);
             var feedback = string.IsNullOrWhiteSpace(review.Feedback)
                 || review.Feedback is ExerciseSubmission.AiFeedbackPending

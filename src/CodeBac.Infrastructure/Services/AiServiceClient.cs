@@ -102,7 +102,7 @@ public class AiServiceClient : IAiService
     {
         if (!IsConfigured)
         {
-            return new CodeReviewResponseDto("AI feedback is unavailable.");
+            return new CodeReviewResponseDto(string.Empty);
         }
 
         var payload = await SendJsonAsync<CodeReviewResponseDto>(
