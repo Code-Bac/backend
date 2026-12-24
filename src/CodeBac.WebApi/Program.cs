@@ -86,46 +86,10 @@ builder.Services.AddScoped<IParentLinkingService, ParentLinkingService>();
 builder.Services.AddScoped<ISearchService, SearchService>();
 builder.Services.AddScoped<IProgressOverviewService, ProgressOverviewService>();
 builder.Services.AddSingleton<IIdempotencyService, IdempotencyService>();
-// ── Runner & AI Proxies (Sprint 3) ─────────────────────────────────
+// ── Runner & AI Proxies (Sprint 3 / F1 HTTP resilience) ────────────
 builder.Services.AddTransient<CorrelationIdDelegatingHandler>();
 builder.Services.AddSingleton<IAiFeedbackQueue, AiFeedbackQueue>();
-builder.Services.AddHttpClient<ICodeRunner, CodeRunnerClient>(client =>
-{
-    var baseUrl = builder.Configuration["Runner:BaseUrl"];
-    if (!string.IsNullOrWhiteSpace(baseUrl))
-    {
-        client.BaseAddress = new Uri(baseUrl);
-    }
-    // Shared secret for the sandboxed runner (Runner:InternalKey here,
-    // RUNNER_INTERNAL_KEY on the runner side) — sent only when configured.
-    var runnerKey = builder.Configuration["Runner:InternalKey"];
-    if (!string.IsNullOrWhiteSpace(runnerKey))
-    {
-        client.DefaultRequestHeaders.Add("X-Internal-Key", runnerKey);
-    }
-    client.Timeout = TimeSpan.FromSeconds(8); // 8.0s transport deadline
-})
-.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
-
-builder.Services.AddHttpClient<IAiService, AiServiceClient>(client =>
-{
-    var baseUrl = builder.Configuration["AiService:BaseUrl"];
-    if (!string.IsNullOrWhiteSpace(baseUrl))
-    {
-        client.BaseAddress = new Uri(baseUrl);
-    }
-
-    // Shared secret for codebac-ai (AiService:InternalKey) — sent only when configured, never logged.
-    var internalKey = builder.Configuration["AiService:InternalKey"];
-    if (!string.IsNullOrWhiteSpace(internalKey))
-    {
-        client.DefaultRequestHeaders.Add("X-Internal-Key", internalKey);
-    }
-
-    var timeoutSeconds = builder.Configuration.GetValue<int?>("AiService:TimeoutSeconds") ?? 10;
-    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120));
-})
-.AddHttpMessageHandler<CorrelationIdDelegatingHandler>();
+builder.Services.AddResilientHttpClients();
 
 // ── Background Workers (Sprint 3) ──────────────────────────────────
 builder.Services.AddHostedService<SubmissionOrphanRecoveryWorker>();

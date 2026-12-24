@@ -401,6 +401,7 @@ public class ExercisesController : ControllerBase
 
         var testCaseResults = new List<TestCaseResultDto>();
         var finalStatus = SubmissionStatus.Completed;
+        ServiceUnavailableException? runnerFailure = null;
         bool allPassed = true;
 
         try
@@ -419,14 +420,16 @@ public class ExercisesController : ControllerBase
                 {
                     runRes = await _codeRunner.ExecuteAsync(runReq, ct);
                 }
-                catch (ServiceUnavailableException ex) when (ex.ErrorCode == "RUNNER_TIMEOUT")
+                catch (ServiceUnavailableException ex) when (ex.ErrorCode == ErrorCodes.RunnerTimeout)
                 {
+                    runnerFailure = ex;
                     finalStatus = SubmissionStatus.ExecutionError;
                     allPassed = false;
                     break;
                 }
-                catch (ServiceUnavailableException)
+                catch (ServiceUnavailableException ex)
                 {
+                    runnerFailure = ex;
                     finalStatus = SubmissionStatus.Failed;
                     allPassed = false;
                     break;
@@ -545,7 +548,7 @@ public class ExercisesController : ControllerBase
 
             if (finalStatus == SubmissionStatus.Failed || finalStatus == SubmissionStatus.ExecutionError)
             {
-                // Infrastructure failure: Refund student quota
+                // Infrastructure failure: Refund student quota and propagate 503
                 sub.Status = finalStatus;
                 sub.AttemptNumber = null;
                 sub.LeaseToken = null;
@@ -556,17 +559,9 @@ public class ExercisesController : ControllerBase
                 await _db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
-                remainingAttempts = Math.Max(0, Exercise.MaxAttempts - priorConsumed);
-                return new SubmissionResultDto(
-                    SubmissionId: sub.Id,
-                    AttemptNumber: null,
-                    Status: finalStatus.ToString(),
-                    IsCorrect: false,
-                    PointsAwarded: 0,
-                    SubmissionsRemaining: remainingAttempts,
-                    TestCaseResults: testCaseResults,
-                    ExerciseStatus: Exercise.DeriveState(priorConsumed, priorHasCorrect).ToString()
-                );
+                throw runnerFailure ?? new ServiceUnavailableException(
+                    "Execution engine unavailable.",
+                    ErrorCodes.RunnerUnavailable);
             }
 
             // Tier D (Quota Conflict)

@@ -6,6 +6,8 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Application.Options;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace CodeBac.Infrastructure.Services;
 
@@ -255,13 +257,11 @@ public class AiServiceClient : IAiService
         CancellationToken ct)
     {
         var timeoutSeconds = Math.Clamp(_options.CurrentValue.TimeoutSeconds, 1, 120);
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
 
         try
         {
             using var msg = buildRequest();
-            using var response = await _http.SendAsync(msg, timeoutCts.Token);
+            using var response = await _http.SendAsync(msg, ct);
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("{Operation} returned status {StatusCode}.", operationName, response.StatusCode);
@@ -269,11 +269,21 @@ public class AiServiceClient : IAiService
             }
 
             return await response.Content.ReadFromJsonAsync<TPayload>(
-                CodeBacJsonOptions.Default, timeoutCts.Token);
+                CodeBacJsonOptions.Default, ct);
         }
         catch (ServiceUnavailableException)
         {
             throw;
+        }
+        catch (BrokenCircuitException ex)
+        {
+            _logger.LogWarning(ex, "{Operation} circuit breaker is open.", operationName);
+            throw new ServiceUnavailableException($"{operationName} temporarily unavailable.", errorCode);
+        }
+        catch (TimeoutRejectedException ex)
+        {
+            _logger.LogWarning(ex, "{Operation} timed out after {TimeoutSeconds}s.", operationName, timeoutSeconds);
+            throw new ServiceUnavailableException($"{operationName} timed out.", errorCode);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {

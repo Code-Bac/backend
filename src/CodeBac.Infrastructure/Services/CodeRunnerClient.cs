@@ -2,35 +2,39 @@ using System.Diagnostics;
 using System.Net.Http.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
-using Microsoft.Extensions.Configuration;
+using CodeBac.Application.Options;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace CodeBac.Infrastructure.Services;
 
 public class CodeRunnerClient : ICodeRunner
 {
     private readonly HttpClient _http;
-    private readonly IConfiguration _config;
+    private readonly IOptionsMonitor<RunnerOptions> _options;
     private readonly IHostEnvironment _environment;
     private readonly ILogger<CodeRunnerClient> _logger;
 
     public CodeRunnerClient(
         HttpClient http,
-        IConfiguration config,
+        IOptionsMonitor<RunnerOptions> options,
         IHostEnvironment environment,
         ILogger<CodeRunnerClient> logger)
     {
         _http = http;
-        _config = config;
+        _options = options;
         _environment = environment;
         _logger = logger;
     }
 
     public async Task<RunResult> ExecuteAsync(RunRequest request, CancellationToken ct = default)
     {
-        var runnerUrl = _config["Runner:BaseUrl"];
-        var forceLocal = _config.GetValue<bool>("Runner:UseLocalSandbox", false);
+        var opts = _options.CurrentValue;
+        var runnerUrl = opts.BaseUrl;
+        var forceLocal = opts.UseLocalSandbox;
 
         if (string.IsNullOrWhiteSpace(runnerUrl) || forceLocal)
         {
@@ -40,37 +44,44 @@ public class CodeRunnerClient : ICodeRunner
 
         try
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(TimeSpan.FromSeconds(8)); // 8.0s HTTP transport deadline (ADR-007)
-
-            var response = await _http.PostAsJsonAsync("/run", request, cts.Token);
+            var response = await _http.PostAsJsonAsync("/run", request, ct);
             if (!response.IsSuccessStatusCode)
             {
                 var errorBody = await response.Content.ReadAsStringAsync(ct);
                 _logger.LogWarning("Code runner returned {StatusCode}: {ErrorBody}", response.StatusCode, errorBody);
-                throw new ServiceUnavailableException("Execution engine failed.", "RUNNER_UNAVAILABLE");
+                throw new ServiceUnavailableException("Execution engine failed.", ErrorCodes.RunnerUnavailable);
             }
 
             var result = await response.Content.ReadFromJsonAsync<RunResult>(cancellationToken: ct);
             return result ?? new RunResult(false, "ExecutionError", -1, string.Empty, "Failed to deserialize runner response.", 0);
         }
+        catch (BrokenCircuitException ex)
+        {
+            _logger.LogWarning(ex, "Code runner circuit breaker is open; failing fast.");
+            throw new ServiceUnavailableException("Execution engine temporarily unavailable.", ErrorCodes.RunnerUnavailable);
+        }
+        catch (TimeoutRejectedException ex)
+        {
+            _logger.LogError(ex, "Code runner HTTP transport timed out past configured deadline.");
+            throw new ServiceUnavailableException("Execution timed out (transport limit).", ErrorCodes.RunnerTimeout);
+        }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            _logger.LogError("Code runner HTTP transport timed out past 8.0s deadline.");
-            throw new ServiceUnavailableException("Execution timed out (transport limit).", "RUNNER_TIMEOUT");
+            _logger.LogError("Code runner HTTP transport timed out past configured deadline.");
+            throw new ServiceUnavailableException("Execution timed out (transport limit).", ErrorCodes.RunnerTimeout);
         }
         catch (HttpRequestException ex)
         {
             _logger.LogWarning(ex, "Remote code runner unreachable.");
             // SECURITY: the local path runs student code directly on the API host with no
             // sandbox — it must never be reachable outside Development, even if opted into.
-            if (_environment.IsDevelopment() && _config.GetValue<bool>("Runner:EnableLocalFallback", false))
+            if (_environment.IsDevelopment() && opts.EnableLocalFallback)
             {
                 _logger.LogInformation("Falling back to local execution engine.");
                 return await ExecuteLocallyAsync(request, ct);
             }
 
-            throw new ServiceUnavailableException("Execution engine unavailable.", "RUNNER_UNAVAILABLE");
+            throw new ServiceUnavailableException("Execution engine unavailable.", ErrorCodes.RunnerUnavailable);
         }
     }
 

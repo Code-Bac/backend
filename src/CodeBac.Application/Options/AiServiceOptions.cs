@@ -16,5 +16,17 @@ public class AiServiceOptions
 
     [Range(1, 120)]
     public int TimeoutSeconds { get; set; } = 10;
+
+    [Range(0, 3)]
+    public int MaxRetryAttempts { get; set; } = 1;
+
+    [Range(10, 5000)]
+    public int RetryDelayMs { get; set; } = 200;
+
+    [Range(2, 50)]
+    public int CircuitBreakerMinimumThroughput { get; set; } = 5;
+
+    [Range(1, 300)]
+    public int CircuitBreakerBreakDurationSeconds { get; set; } = 30;
 }
 

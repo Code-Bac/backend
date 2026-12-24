@@ -1,21 +1,28 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
 using CodeBac.Application.Common;
+using CodeBac.Application.Interfaces;
 using CodeBac.Application.Options;
 using CodeBac.Infrastructure.ContentManagement;
 using CodeBac.Infrastructure.ContentManagement.Descriptors;
+using CodeBac.Infrastructure.Http;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Middleware;
 using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Polly;
+using Polly.Timeout;
 
 namespace CodeBac.WebApi.Extensions;
 
@@ -101,9 +108,132 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddRunnerOptions(this IServiceCollection services, IConfiguration config)
     {
         services.AddOptions<RunnerOptions>()
-            .Bind(config.GetSection(RunnerOptions.SectionName));
+            .Bind(config.GetSection(RunnerOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         return services;
+    }
+
+    public static IServiceCollection AddResilientHttpClients(this IServiceCollection services)
+    {
+        services.AddHttpClient<ICodeRunner, CodeRunnerClient>((sp, client) =>
+        {
+            var opts = sp.GetRequiredService<IOptions<RunnerOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(opts.BaseUrl))
+            {
+                client.BaseAddress = new Uri(opts.BaseUrl);
+            }
+
+            if (!string.IsNullOrWhiteSpace(opts.InternalKey))
+            {
+                client.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Key", opts.InternalKey);
+            }
+
+            // Per-attempt and total deadlines are enforced by the resilience pipeline below.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        })
+        .AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+        .AddResilienceHandler("runner-resilience", (pipeline, context) =>
+        {
+            var opts = context.ServiceProvider.GetRequiredService<IOptions<RunnerOptions>>().Value;
+            ConfigureBoundedHttpResilience(
+                pipeline,
+                opts.TimeoutSeconds,
+                opts.MaxRetryAttempts,
+                opts.RetryDelayMs,
+                opts.CircuitBreakerMinimumThroughput,
+                opts.CircuitBreakerBreakDurationSeconds);
+        });
+
+        services.AddHttpClient<IAiService, AiServiceClient>((sp, client) =>
+        {
+            var opts = sp.GetRequiredService<IOptions<AiServiceOptions>>().Value;
+            if (!string.IsNullOrWhiteSpace(opts.BaseUrl))
+            {
+                client.BaseAddress = new Uri(opts.BaseUrl);
+            }
+
+            if (!string.IsNullOrWhiteSpace(opts.InternalKey))
+            {
+                client.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Key", opts.InternalKey);
+            }
+
+            // Per-attempt and total deadlines are enforced by the resilience pipeline below.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        })
+        .AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+        .AddResilienceHandler("ai-resilience", (pipeline, context) =>
+        {
+            var opts = context.ServiceProvider.GetRequiredService<IOptions<AiServiceOptions>>().Value;
+            ConfigureBoundedHttpResilience(
+                pipeline,
+                opts.TimeoutSeconds,
+                opts.MaxRetryAttempts,
+                opts.RetryDelayMs,
+                opts.CircuitBreakerMinimumThroughput,
+                opts.CircuitBreakerBreakDurationSeconds);
+        });
+
+        return services;
+    }
+
+    private static void ConfigureBoundedHttpResilience(
+        ResiliencePipelineBuilder<HttpResponseMessage> pipeline,
+        int timeoutSeconds,
+        int maxRetryAttempts,
+        int retryDelayMs,
+        int minimumThroughput,
+        int breakDurationSeconds)
+    {
+        var attemptTimeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120));
+        var retries = Math.Clamp(maxRetryAttempts, 0, 3);
+        var retryDelay = TimeSpan.FromMilliseconds(Math.Clamp(retryDelayMs, 10, 5000));
+        var totalTimeout = TimeSpan.FromMilliseconds(
+            (attemptTimeout.TotalMilliseconds * (retries + 1)) +
+            (retryDelay.TotalMilliseconds * retries) +
+            1000);
+
+        pipeline.AddTimeout(totalTimeout);
+
+        if (retries > 0)
+        {
+            pipeline.AddRetry(new HttpRetryStrategyOptions
+            {
+                MaxRetryAttempts = retries,
+                Delay = retryDelay,
+                BackoffType = DelayBackoffType.Constant,
+                UseJitter = false,
+                ShouldHandle = args => ValueTask.FromResult(IsTransientFailure(args.Outcome))
+            });
+        }
+
+        pipeline.AddCircuitBreaker(new HttpCircuitBreakerStrategyOptions
+        {
+            FailureRatio = 0.5,
+            MinimumThroughput = Math.Clamp(minimumThroughput, 2, 50),
+            SamplingDuration = TimeSpan.FromSeconds(Math.Max(30, attemptTimeout.TotalSeconds * 2)),
+            BreakDuration = TimeSpan.FromSeconds(Math.Clamp(breakDurationSeconds, 1, 300)),
+            ShouldHandle = args => ValueTask.FromResult(IsTransientFailure(args.Outcome))
+        });
+
+        pipeline.AddTimeout(attemptTimeout);
+    }
+
+    private static bool IsTransientFailure(Outcome<HttpResponseMessage> outcome)
+    {
+        if (outcome.Exception is HttpRequestException or TimeoutRejectedException)
+        {
+            return true;
+        }
+
+        if (outcome.Result is { } response)
+        {
+            var code = (int)response.StatusCode;
+            return code >= 500 || response.StatusCode == HttpStatusCode.RequestTimeout;
+        }
+
+        return false;
     }
 
     public static IServiceCollection AddIdempotencyOptions(this IServiceCollection services, IConfiguration config)
