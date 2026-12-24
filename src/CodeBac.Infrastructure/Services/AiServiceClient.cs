@@ -149,36 +149,58 @@ public class AiServiceClient : IAiService
             return [];
         }
 
-        try
-        {
-            var payload = await SendJsonAsync<GenerationPayload>(
-                () => CreatePostRequest("/internal/generate-questions", request),
-                "AI question generation",
-                ErrorCodes.AiUnavailable,
-                ct);
+        var payload = await SendJsonAsync<GenerationPayload>(
+            () => CreatePostRequest("/internal/generate-questions", request),
+            "AI question generation",
+            ErrorCodes.AiUnavailable,
+            ct);
 
-            var limit = Math.Clamp(request.Count, 1, MaxQuestionsCount);
-            return (payload?.Questions ?? [])
-                .Where(q =>
-                    !string.IsNullOrWhiteSpace(q.QuestionText) &&
-                    q.Options is { Count: >= 2 } &&
-                    q.Options.All(o => !string.IsNullOrWhiteSpace(o)) &&
-                    q.CorrectIndex >= 0 &&
-                    q.CorrectIndex < Math.Min(q.Options.Count, MaxOptionsCount))
-                .Take(limit)
-                .Select(q => new GeneratedQuestionDto(
-                    Truncate(q.QuestionText, 2000),
-                    Truncate(string.IsNullOrWhiteSpace(q.Difficulty) ? "Medium" : q.Difficulty, 32),
-                    q.Options.Take(MaxOptionsCount).Select(o => Truncate(o, 500)).ToList(),
-                    q.CorrectIndex,
-                    string.IsNullOrWhiteSpace(q.Explanation) ? null : Truncate(q.Explanation, 2000)))
-                .ToList();
-        }
-        catch (ServiceUnavailableException ex)
+        if (payload?.Questions is null || payload.Questions.Count == 0)
         {
-            _logger.LogWarning(ex, "AI question generation failed; returning empty draft list.");
-            return [];
+            throw new ValidationAppException(
+                "AI service returned an invalid question generation payload.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["questions"] = ["AI response must include at least one generated question."]
+                },
+                ErrorCodes.InvalidSnapshot);
         }
+
+        var limit = Math.Clamp(request.Count, 1, MaxQuestionsCount);
+        var slice = payload.Questions.Take(limit).ToList();
+        var validated = new List<GeneratedQuestionDto>(slice.Count);
+
+        for (var i = 0; i < slice.Count; i++)
+        {
+            var q = slice[i];
+            if (q is null ||
+                string.IsNullOrWhiteSpace(q.QuestionText) ||
+                q.Options is null ||
+                q.Options.Count < 2 ||
+                q.Options.Count > MaxOptionsCount ||
+                q.Options.Any(string.IsNullOrWhiteSpace) ||
+                q.CorrectIndex is null ||
+                q.CorrectIndex.Value < 0 ||
+                q.CorrectIndex.Value >= q.Options.Count)
+            {
+                throw new ValidationAppException(
+                    "AI service returned an invalid generated question payload.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        [$"questions[{i}]"] = ["Generated question must have non-empty text, 2 to 6 non-empty options, and a valid correctIndex."]
+                    },
+                    ErrorCodes.InvalidSnapshot);
+            }
+
+            validated.Add(new GeneratedQuestionDto(
+                Truncate(q.QuestionText, 2000),
+                Truncate(string.IsNullOrWhiteSpace(q.Difficulty) ? "Medium" : q.Difficulty, 32),
+                q.Options.Select(o => Truncate(o, 500)).ToList(),
+                q.CorrectIndex.Value,
+                string.IsNullOrWhiteSpace(q.Explanation) ? null : Truncate(q.Explanation, 2000)));
+        }
+
+        return validated;
     }
 
     public async Task<IndexContentResponseDto> IndexContentAsync(IndexContentRequestDto request, CancellationToken ct = default)
@@ -351,5 +373,12 @@ public class AiServiceClient : IAiService
         bool OutOfScope,
         IReadOnlyList<string>? Citations = null);
 
-    private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionDto> Questions);
+    private sealed record GeneratedQuestionHttpPayload(
+        string? QuestionText,
+        string? Difficulty,
+        IReadOnlyList<string?>? Options,
+        int? CorrectIndex,
+        string? Explanation);
+
+    private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionHttpPayload?>? Questions);
 }

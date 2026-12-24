@@ -1327,7 +1327,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### D5 · AI question generator hardening
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Make generated questions become **pending revisions with `content_id = NULL`** and never publish directly. Reviewer approval creates the question and its options through the E11 pipeline.
 
@@ -1970,7 +1970,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E15** — Admin transactionality and concurrency
 - [x] **E16** — Admin surface regression matrix
 - [x] **D4** — AI code review retrieval
-- [ ] **D5** — AI question generator hardening
+- [x] **D5** — AI question generator hardening
 - [ ] **D6** — Step-by-step solver
 - [ ] **F1** — HTTP resilience for AI and runner
 - [ ] **F2** — Rate limiting

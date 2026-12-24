@@ -26,6 +26,7 @@ public sealed class FakeAiHandler : HttpMessageHandler
     public bool ForceHintFailure { get; set; }
     public bool ForceCodeReviewFailure { get; set; }
     public bool SimulateTimeout { get; set; }
+    public string? RawGenerateQuestionsResponseOverride { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -63,7 +64,12 @@ public sealed class FakeAiHandler : HttpMessageHandler
                 : JsonResponse(HttpStatusCode.OK, new CodeReviewResponseDto(
                     "Good structure: input parsing is concise and avoids redundant variables.")),
             ("POST", "/internal/hint") => BuildHintResponse(body),
-            ("POST", "/internal/generate-questions") => JsonResponse(HttpStatusCode.OK, new
+            ("POST", "/internal/generate-questions") => RawGenerateQuestionsResponseOverride is not null
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(RawGenerateQuestionsResponseOverride, Encoding.UTF8, "application/json")
+                }
+                : JsonResponse(HttpStatusCode.OK, new
             {
                 questions = new[]
                 {

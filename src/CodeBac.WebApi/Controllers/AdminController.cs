@@ -184,44 +184,40 @@ public partial class AdminController : ControllerBase
             new GenerateQuestionsRequestDto(request.LessonId, request.Count, request.Difficulty),
             ct);
 
+        var descriptor = _registry.Resolve("question");
         var adminId = _currentUser.UserId;
-        var revisionIds = new List<Guid>();
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var revisionsToAdd = new List<ContentRevision>(generated.Count);
 
         foreach (var question in generated)
         {
-            if (question.Options is not { Count: >= 2 } ||
-                question.CorrectIndex < 0 || question.CorrectIndex >= question.Options.Count)
-            {
-                _logger.LogWarning(
-                    "Skipping AI question with invalid options for lesson {LessonId}.", request.LessonId);
-                continue;
-            }
-
             var snapshot = JsonSerializer.Serialize(new
             {
                 lessonId = request.LessonId,
                 questionText = question.QuestionText,
                 questionType = "MultipleChoice",
-                difficulty = question.Difficulty,
+                difficulty = string.IsNullOrWhiteSpace(question.Difficulty) ? "Medium" : question.Difficulty.Trim(),
                 explanation = question.Explanation,
                 options = question.Options,
                 correctIndex = question.CorrectIndex
             }, SnapshotOptions);
 
-            ContentRevisionHelper.ValidateAndParseSnapshot("question", snapshot, isNewContent: true);
+            descriptor.ValidateSnapshot(snapshot, isCreate: true);
 
-            var revision = new ContentRevision
+            revisionsToAdd.Add(new ContentRevision
             {
-                EntityType = "question",
+                EntityType = descriptor.CanonicalType,
                 EntityId = null, // new question: no live entity until a reviewer approves creation
+                RevisionNumber = 1,
                 ContentSnapshot = snapshot,
                 AuthorId = adminId,
                 Status = RevisionStatus.PendingReview,
-                CreatedAt = DateTime.UtcNow
-            };
-            _db.ContentRevisions.Add(revision);
-            revisionIds.Add(revision.Id);
+                CreatedAt = now
+            });
         }
+
+        var revisionIds = revisionsToAdd.Select(r => r.Id).ToList();
+        _db.ContentRevisions.AddRange(revisionsToAdd);
 
         _db.AuditLogs.Add(new AuditLog
         {
@@ -235,7 +231,7 @@ public partial class AdminController : ControllerBase
                 revisionIds,
                 correlationId = CorrelationContext.Current
             }, SnapshotOptions),
-            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
+            CreatedAt = now
         });
 
         await _db.SaveChangesAsync(ct);
