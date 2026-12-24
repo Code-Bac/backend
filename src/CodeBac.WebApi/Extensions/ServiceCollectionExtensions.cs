@@ -310,8 +310,13 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddRateLimitingPolicies(this IServiceCollection services)
+    public static IServiceCollection AddRateLimitingPolicies(this IServiceCollection services, IConfiguration config)
     {
+        services.AddOptions<RateLimitingOptions>()
+            .Bind(config.GetSection(RateLimitingOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -332,17 +337,39 @@ public static class ServiceCollectionExtensions
                     ct: ct));
             };
 
+            // AI endpoints (/api/v1/ai/* and /api/v1/admin/ai/*): role- and user-partitioned limits.
+            options.AddPolicy("ai", context =>
+            {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+                var role = context.User?.FindFirstValue(ClaimTypes.Role)?.Trim().ToLowerInvariant() ?? "anonymous";
+                var userKey = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                              ?? context.Connection.RemoteIpAddress?.ToString()
+                              ?? "anonymous";
+                var partitionKey = $"{role}:{userKey}";
+                var permitLimit = role is "admin" or "reviewer"
+                    ? rateOptions.AiElevatedPermitLimit
+                    : rateOptions.AiStudentPermitLimit;
+
+                return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.AiWindowSeconds),
+                    QueueLimit = 0
+                });
+            });
+
             // Code execution (spec BE-08): 10 runs/min per student.
             options.AddPolicy("code-run", context =>
             {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
                 var key = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
                           ?? context.Connection.RemoteIpAddress?.ToString()
                           ?? "anonymous";
 
                 return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
                 {
-                    PermitLimit = 10,
-                    Window = TimeSpan.FromMinutes(1),
+                    PermitLimit = rateOptions.CodeRunPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.CodeRunWindowSeconds),
                     QueueLimit = 0
                 });
             });
@@ -350,14 +377,15 @@ public static class ServiceCollectionExtensions
             // Community writes (posts/answers/best-answer): 10 per 5 min per student.
             options.AddPolicy("community-write", context =>
             {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
                 var key = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
                           ?? context.Connection.RemoteIpAddress?.ToString()
                           ?? "anonymous";
 
                 return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
                 {
-                    PermitLimit = 10,
-                    Window = TimeSpan.FromMinutes(5),
+                    PermitLimit = rateOptions.CommunityWritePermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.CommunityWriteWindowSeconds),
                     QueueLimit = 0
                 });
             });
@@ -365,12 +393,13 @@ public static class ServiceCollectionExtensions
             // Credential-stuffing protection on password endpoints: 10/min per IP.
             options.AddPolicy("auth-ip", context =>
             {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
                 var key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
                 return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
                 {
-                    PermitLimit = 10,
-                    Window = TimeSpan.FromMinutes(1),
+                    PermitLimit = rateOptions.AuthIpPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.AuthIpWindowSeconds),
                     QueueLimit = 0
                 });
             });
@@ -378,12 +407,13 @@ public static class ServiceCollectionExtensions
             // Anti email-bombing on resend-confirmation (Task 2.6): 5 per 10 min per IP.
             options.AddPolicy("auth-resend", context =>
             {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
                 var key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
 
                 return RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions
                 {
-                    PermitLimit = 5,
-                    Window = TimeSpan.FromMinutes(10),
+                    PermitLimit = rateOptions.AuthResendPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.AuthResendWindowSeconds),
                     SegmentsPerWindow = 10,
                     QueueLimit = 0
                 });

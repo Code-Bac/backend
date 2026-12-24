@@ -6,6 +6,7 @@ using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
@@ -13,6 +14,7 @@ namespace CodeBac.WebApi.Controllers;
 [ApiController]
 [Route("api/v1/ai")]
 [Authorize(Roles = "student")]
+[EnableRateLimiting("ai")]
 public class AiController : ControllerBase
 {
     private readonly CodeBacDbContext _db;

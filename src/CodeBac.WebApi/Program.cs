@@ -60,7 +60,7 @@ builder.Services.AddIdentityServices(builder.Configuration);
 builder.Services.AddCorsPolicies(builder.Configuration);
 
 // ── Rate Limiting ──────────────────────────────────────────────────
-builder.Services.AddRateLimitingPolicies();
+builder.Services.AddRateLimitingPolicies(builder.Configuration);
 
 // ── Application Layer ──────────────────────────────────────────────
 builder.Services.AddApplication();

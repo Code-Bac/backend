@@ -1382,7 +1382,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### F2 · Rate limiting
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Add the AI rate-limit policy on `/ai/*`, keep the auth and code-execution policies, and return `Retry-After` with 429.
 
@@ -1973,7 +1973,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **D5** — AI question generator hardening
 - [x] **D6** — Step-by-step solver
 - [x] **F1** — HTTP resilience for AI and runner
-- [ ] **F2** — Rate limiting
+- [x] **F2** — Rate limiting
 - [ ] **F3** — Security hardening
 - [ ] **F4** — Reliability
 - [ ] **F5** — Performance

@@ -12,6 +12,7 @@ using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
@@ -162,6 +163,7 @@ public partial class AdminController : ControllerBase
     // question as a CONTENT_REVISIONS row with status = pending_review for the reviewers.
     [HttpPost("ai/generate-questions")]
     [Authorize(Roles = "admin")]
+    [EnableRateLimiting("ai")]
     public async Task<ActionResult<GeneratedQuestionsResponse>> GenerateQuestions(
         [FromBody] GenerateQuestionsRequest request, CancellationToken ct)
     {
