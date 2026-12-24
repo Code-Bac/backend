@@ -39,8 +39,9 @@ public class AiController : ControllerBase
     }
 
     // POST /api/v1/ai/tutor
-    // Socratic AI tutor proxy (Task BE-13 / D2): assembles the student's weak topics and recent
-    // chat history without any PII, dispatches to codebac-ai, and persists the structured exchange.
+    // Socratic AI tutor proxy (Task BE-13 / D2 / D6): assembles the student's weak topics and recent
+    // chat history without any PII, supports optional step-by-step solver mode with solution-reveal
+    // gating before an attempt, dispatches to codebac-ai, and persists the structured exchange.
     [HttpPost("tutor")]
     public async Task<ActionResult<TutorResponseDto>> AskTutor(
         [FromBody] TutorQueryRequest request, CancellationToken ct)
@@ -51,6 +52,7 @@ public class AiController : ControllerBase
         }
 
         var language = NormalizeLanguage(request.Language);
+        var mode = NormalizeMode(request.Mode);
 
         var studentId = _currentUser.UserId;
         if (studentId == Guid.Empty)
@@ -58,9 +60,55 @@ public class AiController : ControllerBase
             throw new ForbiddenException("Invalid student identity.");
         }
 
-        if (request.LessonId.HasValue)
+        Guid? effectiveLessonId = request.LessonId;
+        var allowFullSolution = false;
+        var protectedSolutions = new List<string>();
+
+        if (request.ExerciseId.HasValue)
         {
-            var lessonId = request.LessonId.Value;
+            var exerciseId = request.ExerciseId.Value;
+            var exercise = await _db.Exercises
+                .AsNoTracking()
+                .WhereActive()
+                .Where(e => e.Id == exerciseId)
+                .Select(e => new { e.Id, e.LessonId, e.SolutionCode })
+                .FirstOrDefaultAsync(ct);
+
+            if (exercise is null)
+            {
+                throw new NotFoundException("Exercise", exerciseId);
+            }
+
+            if (request.LessonId.HasValue && request.LessonId.Value != exercise.LessonId)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["exerciseId"] = ["Exercise does not belong to the specified lesson."]
+                    });
+            }
+
+            effectiveLessonId = exercise.LessonId;
+
+            if (mode == TutorModes.Solver)
+            {
+                var submissions = await _db.ExerciseSubmissions
+                    .AsNoTracking()
+                    .Where(s => s.StudentId == studentId && s.ExerciseId == exercise.Id)
+                    .ToListAsync(ct);
+
+                var state = Exercise.DeriveState(submissions);
+                allowFullSolution = Exercise.IsSolutionUnlocked(state);
+                if (!allowFullSolution && !string.IsNullOrWhiteSpace(exercise.SolutionCode))
+                {
+                    protectedSolutions.Add(exercise.SolutionCode);
+                }
+            }
+        }
+        else if (effectiveLessonId.HasValue)
+        {
+            var lessonId = effectiveLessonId.Value;
             var lessonExists = await _db.Lessons
                 .AsNoTracking()
                 .WhereActive()
@@ -69,6 +117,17 @@ public class AiController : ControllerBase
             if (!lessonExists)
             {
                 throw new NotFoundException("Lesson", lessonId);
+            }
+
+            if (mode == TutorModes.Solver)
+            {
+                var lessonExercises = await _db.Exercises
+                    .AsNoTracking()
+                    .WhereActive()
+                    .Where(e => e.LessonId == lessonId && !string.IsNullOrWhiteSpace(e.SolutionCode))
+                    .Select(e => e.SolutionCode!)
+                    .ToListAsync(ct);
+                protectedSolutions.AddRange(lessonExercises);
             }
         }
 
@@ -79,9 +138,9 @@ public class AiController : ControllerBase
             .AsNoTracking()
             .Where(i => i.StudentId == studentId && !i.Prompt.StartsWith("HINT_REQUEST:"));
 
-        if (request.LessonId.HasValue)
+        if (effectiveLessonId.HasValue)
         {
-            var lessonId = request.LessonId.Value;
+            var lessonId = effectiveLessonId.Value;
             recentQuery = recentQuery.Where(i => i.LessonId == lessonId);
         }
 
@@ -109,9 +168,15 @@ public class AiController : ControllerBase
                 Message: trimmedQuery,
                 History: history,
                 WeakTopics: weakTopics.Select(t => t.LessonTitleEn).ToList(),
-                LessonId: request.LessonId,
-                Language: language),
+                LessonId: effectiveLessonId,
+                Language: language,
+                Mode: mode,
+                AllowFullSolution: allowFullSolution),
             ct);
+
+        var finalAnswer = mode == TutorModes.Solver && !allowFullSolution
+            ? GuardSolverAnswer(tutorResponse.Answer, protectedSolutions, language)
+            : tutorResponse.Answer;
 
         var sourcesJson = tutorResponse.Sources.Count > 0
             ? JsonSerializer.Serialize(tutorResponse.Sources, CodeBacJsonOptions.Default)
@@ -120,9 +185,9 @@ public class AiController : ControllerBase
         _db.AiInteractions.Add(new AiInteraction
         {
             StudentId = studentId,
-            LessonId = request.LessonId,
+            LessonId = effectiveLessonId,
             Prompt = trimmedQuery,
-            Response = tutorResponse.Answer,
+            Response = finalAnswer,
             SourcesJson = sourcesJson,
             OutOfScope = tutorResponse.OutOfScope,
             CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
@@ -134,10 +199,11 @@ public class AiController : ControllerBase
             : tutorResponse.Citations;
 
         return Ok(new TutorResponseDto(
-            tutorResponse.Answer,
+            finalAnswer,
             citations,
             tutorResponse.Sources,
-            tutorResponse.OutOfScope));
+            tutorResponse.OutOfScope,
+            mode));
     }
 
     // GET /api/v1/ai/tutor/history?lessonId=...&page=1&pageSize=20
@@ -238,6 +304,71 @@ public class AiController : ControllerBase
 
         return normalized;
     }
+
+    private static string NormalizeMode(string? mode)
+    {
+        if (string.IsNullOrWhiteSpace(mode))
+        {
+            return TutorModes.Tutor;
+        }
+
+        var normalized = mode.Trim().ToLowerInvariant();
+        if (normalized is not (TutorModes.Tutor or TutorModes.Solver))
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["mode"] = ["Mode must be 'tutor' or 'solver'."]
+                });
+        }
+
+        return normalized;
+    }
+
+    private static string GuardSolverAnswer(
+        string answer,
+        IReadOnlyList<string> protectedSolutions,
+        string language)
+    {
+        if (ContainsBlockedSolution(answer, protectedSolutions))
+        {
+            return string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)
+                ? "Let's solve this step by step instead of jumping straight to the full solution. First, try submitting an initial attempt: what inputs does the problem give you, and what should your first line of code compute?"
+                : "لنحل المسألة خطوة بخطوة بدلاً من عرض الحل الكامل مباشرة. جرّب أولاً تقديم محاولة مبدئية: ما المدخلات التي تعطيها المسألة، وما أول خطوة يجب أن يحسبها برنامجك؟";
+        }
+
+        return answer;
+    }
+
+    private static bool ContainsBlockedSolution(string answer, IReadOnlyList<string> protectedSolutions)
+    {
+        if (answer.Contains("```", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (protectedSolutions.Count == 0)
+        {
+            return false;
+        }
+
+        var normalizedAnswer = NormalizeCode(answer);
+        foreach (var solution in protectedSolutions)
+        {
+            var normalizedSolution = NormalizeCode(solution);
+            if (normalizedSolution.Length >= 8 &&
+                normalizedAnswer.Contains(normalizedSolution, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string NormalizeCode(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength] + "…";

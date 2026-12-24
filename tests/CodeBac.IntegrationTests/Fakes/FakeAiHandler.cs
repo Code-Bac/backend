@@ -27,6 +27,7 @@ public sealed class FakeAiHandler : HttpMessageHandler
     public bool ForceCodeReviewFailure { get; set; }
     public bool SimulateTimeout { get; set; }
     public string? RawGenerateQuestionsResponseOverride { get; set; }
+    public string? RawTutorAnswerOverride { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -54,7 +55,7 @@ public sealed class FakeAiHandler : HttpMessageHandler
 
         return (request.Method.Method, path) switch
         {
-            ("POST", "/tutor/ask") => BuildTutorResponse(),
+            ("POST", "/tutor/ask") => BuildTutorResponse(body),
             ("GET", "/lessons") => JsonResponse(HttpStatusCode.OK, new IndexedLessonsResponseDto([
                 new IndexedLessonDto("11111111-1111-1111-1111-111111111111", "Variables & Types", "Python Fundamentals"),
                 new IndexedLessonDto("22222222-2222-2222-2222-222222222222", "While Loops", "Control Flow")
@@ -93,7 +94,7 @@ public sealed class FakeAiHandler : HttpMessageHandler
         };
     }
 
-    private HttpResponseMessage BuildTutorResponse()
+    private HttpResponseMessage BuildTutorResponse(string? body)
     {
         var sources = new[]
         {
@@ -101,9 +102,24 @@ public sealed class FakeAiHandler : HttpMessageHandler
             new TutorSourceDto("summary", "22222222-2222-2222-2222-222222222222", "Summary: Python Loops")
         };
 
-        var answer = ForceOutOfScope
-            ? "That question is outside the Secondary 1 Computer Science curriculum."
-            : "Break the loop into initialization, condition, and update steps so the condition eventually becomes False.";
+        var isSolver = false;
+        if (!string.IsNullOrWhiteSpace(body))
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("mode", out var modeProp) &&
+                string.Equals(modeProp.GetString(), "solver", StringComparison.OrdinalIgnoreCase))
+            {
+                isSolver = true;
+            }
+        }
+
+        var answer = RawTutorAnswerOverride is not null
+            ? RawTutorAnswerOverride
+            : ForceOutOfScope
+                ? "That question is outside the Secondary 1 Computer Science curriculum."
+                : isSolver
+                    ? "Step 1: Identify the inputs your program needs to read.\nStep 2: Which arithmetic operation connects them? Try writing that line first and tell me what happens."
+                    : "Break the loop into initialization, condition, and update steps so the condition eventually becomes False.";
 
         return JsonResponse(HttpStatusCode.OK, new
         {

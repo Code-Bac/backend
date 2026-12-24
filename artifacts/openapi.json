@@ -6806,6 +6806,15 @@
           "language": {
             "type": "string",
             "nullable": true
+          },
+          "mode": {
+            "type": "string",
+            "nullable": true
+          },
+          "exerciseId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -6833,6 +6842,10 @@
           },
           "outOfScope": {
             "type": "boolean"
+          },
+          "mode": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

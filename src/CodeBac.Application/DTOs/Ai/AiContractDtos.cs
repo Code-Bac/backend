@@ -8,7 +8,9 @@ public record TutorRequestDto(
     IReadOnlyList<TutorHistoryMessageDto> History,
     IReadOnlyList<string> WeakTopics,
     Guid? LessonId = null,
-    string Language = "ar");
+    string Language = "ar",
+    string Mode = TutorModes.Tutor,
+    bool AllowFullSolution = false);
 
 /// <summary>Grounding source returned by the RAG Tutor.</summary>
 public record TutorSourceDto(string SourceType, string SourceId, string Title);

@@ -1343,7 +1343,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### D6 · Step-by-step solver
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Expose the step-by-step solver as a tutor mode rather than a new endpoint. The lesson summary is fully covered by C3.
 
@@ -1971,7 +1971,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **E16** — Admin surface regression matrix
 - [x] **D4** — AI code review retrieval
 - [x] **D5** — AI question generator hardening
-- [ ] **D6** — Step-by-step solver
+- [x] **D6** — Step-by-step solver
 - [ ] **F1** — HTTP resilience for AI and runner
 - [ ] **F2** — Rate limiting
 - [ ] **F3** — Security hardening

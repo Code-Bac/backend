@@ -24,13 +24,16 @@ public sealed class FakeAiService : IAiService
 
         var answer = ForceOutOfScope
             ? "That question is outside the Secondary 1 Computer Science curriculum."
-            : "Break the loop into initialization, condition, and update steps so the condition eventually becomes False.";
+            : request.Mode == TutorModes.Solver
+                ? "Step 1: Identify the inputs your program needs to read.\nStep 2: Which arithmetic operation connects them? Try writing that line first and tell me what happens."
+                : "Break the loop into initialization, condition, and update steps so the condition eventually becomes False.";
 
         return Task.FromResult(new TutorResponseDto(
             answer,
             sources.Select(s => s.Title).ToList(),
             sources,
-            ForceOutOfScope));
+            ForceOutOfScope,
+            request.Mode));
     }
 
     public Task<IndexedLessonsResponseDto> GetIndexedLessonsAsync(CancellationToken ct = default) =>

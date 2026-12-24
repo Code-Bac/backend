@@ -42,11 +42,18 @@ public class AiServiceClient : IAiService
     {
         if (!IsConfigured)
         {
+            var offlineAnswer = request.Mode == TutorModes.Solver
+                ? string.Equals(request.Language, "en", StringComparison.OrdinalIgnoreCase)
+                    ? "Step 1: Break the problem into inputs, processing, and expected output. What is the first input your program needs to read?"
+                    : "الخطوة 1: قسّم المسألة إلى مدخلات ومعالجة ومخرجات متوقعة. ما أول مدخل يحتاج برنامجك إلى قراءته؟"
+                : "The AI Tutor is currently in offline mode. Please review textbook lesson materials.";
+
             return new TutorResponseDto(
-                "The AI Tutor is currently in offline mode. Please review textbook lesson materials.",
+                offlineAnswer,
                 ["Textbook"],
                 [],
-                outOfScope: false);
+                outOfScope: false,
+                mode: request.Mode);
         }
 
         var payload = await SendJsonAsync<AiTutorHttpPayload>(
@@ -70,7 +77,7 @@ public class AiServiceClient : IAiService
                 .Take(MaxSourcesCount)
                 .ToList();
 
-        return new TutorResponseDto(answer, citations, sources, payload.OutOfScope);
+        return new TutorResponseDto(answer, citations, sources, payload.OutOfScope, request.Mode);
     }
 
     public async Task<IndexedLessonsResponseDto> GetIndexedLessonsAsync(CancellationToken ct = default)
