@@ -32,4 +32,7 @@ EXPOSE 8080
 
 COPY --from=build /app/publish .
 
+# Run as the built-in unprivileged runtime user (UID 1654 in aspnet:10.0-alpine).
+USER app
+
 ENTRYPOINT ["dotnet", "CodeBac.WebApi.dll"]

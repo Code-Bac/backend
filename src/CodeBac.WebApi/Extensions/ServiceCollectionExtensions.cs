@@ -35,6 +35,13 @@ public static class ServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        // Explicitly pin PBKDF2-HMAC-SHA512 (IdentityV3) with >= 100,000 iterations.
+        services.Configure<PasswordHasherOptions>(options =>
+        {
+            options.CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3;
+            options.IterationCount = 100_000;
+        });
+
         services.AddIdentity<AppUser, IdentityRole<Guid>>(options =>
         {
             options.Password.RequiredLength = 8;
@@ -68,6 +75,7 @@ public static class ServiceCollectionExtensions
                     ValidateIssuerSigningKey = true,
                     ValidIssuer = jwt.Issuer,
                     ValidAudience = jwt.Audience,
+                    ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Key))
                 };
                 options.Events = new JwtBearerEvents

@@ -116,7 +116,11 @@ def execute_code(code: str, stdin: str, timeout_seconds: int) -> ExecutionResult
             )
 
         # Privilege drop to nobody when the service runs as root.
+        # TemporaryDirectory defaults to 0700 owned by root, so expose read/traverse
+        # (non-writable) permissions for nobody to read solution.py.
         if os.name == "posix" and hasattr(os, "geteuid") and os.geteuid() == 0:
+            os.chmod(workdir, 0o755)
+            os.chmod(script_path, 0o644)
             prefix += ["setpriv", "--reuid", "nobody", "--regid", "nogroup", "--clear-groups"]
 
         argv = [*prefix, PYTHON_BIN, "-I", script_path]

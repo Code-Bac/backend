@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from fastapi.testclient import TestClient  # noqa: E402
 
 import main as runner_main  # noqa: E402
-from sandbox import MAX_OUTPUT_BYTES, execute_code  # noqa: E402
+from sandbox import MAX_OUTPUT_BYTES, STRICT_MODE, _has_unshare, execute_code  # noqa: E402
 
 
 @pytest.fixture()
@@ -163,3 +163,22 @@ def test_memory_limit_kills_fork_bomb_style_allocation():
         "x = []\nwhile True:\n    x.append(b'A' * 1024 * 1024)", "", 5)
     assert result.success is False
     assert result.execution_status in {"RuntimeError", "ExecutionError"}
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or (not STRICT_MODE and not _has_unshare()),
+    reason="unshare --net requires CAP_SYS_ADMIN on POSIX (set SANDBOX_STRICT=1 to require it)",
+)
+def test_sandbox_blocks_network_egress():
+    # Inside unshare --net, student code has no external network routes.
+    code = (
+        "import socket\n"
+        "s = socket.create_connection(('1.1.1.1', 53), timeout=2)\n"
+        "s.close()\n"
+        "print('CONNECTED')\n"
+    )
+    result = execute_code(code, "", 5)
+    assert result.success is False
+    assert "CONNECTED" not in result.stdout
+    assert result.execution_status == "RuntimeError"
+    assert "Network is unreachable" in result.stderr or "OSError" in result.stderr

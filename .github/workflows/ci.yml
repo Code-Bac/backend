@@ -49,6 +49,29 @@ jobs:
       - name: Restore .NET dependencies
         run: dotnet restore CodeBac.slnx
 
+      - name: Dependency CVE scan
+        run: |
+          dotnet list CodeBac.slnx package --vulnerable --include-transitive --format json > cve-scan.json
+          python - <<'PY'
+          import json, sys
+          data = json.load(open("cve-scan.json", encoding="utf-8"))
+          blocking = []
+          for proj in data.get("projects", []):
+              for fw in proj.get("frameworks", []):
+                  for kind in ("topLevelPackages", "transitivePackages"):
+                      for pkg in fw.get(kind, []) or []:
+                          for vuln in pkg.get("vulnerabilities", []) or []:
+                              sev = (vuln.get("severity") or "").strip()
+                              if sev in ("High", "Critical"):
+                                  blocking.append((proj.get("path"), pkg.get("id"), pkg.get("resolvedVersion"), sev, vuln.get("advisoryurl")))
+          if blocking:
+              print("High or Critical vulnerable NuGet packages detected:")
+              for item in blocking:
+                  print(" ", item)
+              sys.exit(1)
+          print("CVE scan passed: 0 High/Critical vulnerable packages.")
+          PY
+
       - name: Build solution
         run: dotnet build CodeBac.slnx --no-restore -c Release
 
@@ -90,6 +113,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r runner/requirements.txt
           python -m pytest runner/tests/ -q
+
+      - name: Verify sandboxed runner isolation in Linux container
+        run: |
+          docker build -t codebac-runner-ci -f runner/Dockerfile runner
+          docker run --rm --cap-add=SYS_ADMIN -e SANDBOX_STRICT=1 \
+            -v "${{ github.workspace }}/runner/tests:/app/tests:ro" \
+            codebac-runner-ci python -m pytest /app/tests -q
 
       - name: Run integration tests
         env:

@@ -1398,7 +1398,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### F3 · Security hardening
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Close the security gaps required by the NFRs.
 
@@ -1974,7 +1974,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **D6** — Step-by-step solver
 - [x] **F1** — HTTP resilience for AI and runner
 - [x] **F2** — Rate limiting
-- [ ] **F3** — Security hardening
+- [x] **F3** — Security hardening
 - [ ] **F4** — Reliability
 - [ ] **F5** — Performance
 - [ ] **F6** — Observability

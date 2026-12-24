@@ -514,22 +514,19 @@ public class AuthController : ControllerBase
         await _emailSender.SendEmailConfirmationAsync(appUser.Email!, appUser.FullName, confirmationLink, ct);
     }
 
-    private static CookieOptions BuildRefreshCookieOptions(DateTimeOffset? expires = null) => new()
-    {
-        HttpOnly = true,
-        Secure = true,
-        SameSite = SameSiteMode.None,
-        Expires = expires
-    };
-
     private void AppendRefreshCookie(string rawToken)
     {
-        Response.Cookies.Append("refresh_token", rawToken, BuildRefreshCookieOptions(DateTimeOffset.UtcNow.AddDays(7)));
+        Response.Cookies.Append(
+            RefreshCookieOptions.CookieName,
+            rawToken,
+            RefreshCookieOptions.Build(DateTimeOffset.UtcNow.AddDays(7)));
     }
 
     private void DeleteRefreshCookie()
     {
-        Response.Cookies.Delete("refresh_token", BuildRefreshCookieOptions());
+        Response.Cookies.Delete(
+            RefreshCookieOptions.CookieName,
+            RefreshCookieOptions.Build());
     }
 
     private async Task RevokeOnReuseAsync(Guid userId, Guid familyId, CancellationToken ct)

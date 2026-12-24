@@ -53,3 +53,31 @@ dashboard and the same value as `Runner__InternalKey` on the API service.
 cd runner
 python -m pytest tests/ -v
 ```
+
+## Sandbox No-Egress Evidence (F3 · Security Hardening)
+
+Verified on **2026-12-24** inside the production Linux image (`runner/Dockerfile`, `python:3.12-slim`) with `SANDBOX_STRICT=1` (`unshare --net` + `setpriv --reuid nobody --regid nogroup --clear-groups`):
+
+```bash
+docker build -t codebac-runner-sec-test -f runner/Dockerfile runner
+docker run --rm --cap-add=SYS_ADMIN -e SANDBOX_STRICT=1 \
+  -v "$(pwd)/runner/tests:/app/tests:ro" \
+  codebac-runner-sec-test python -m pytest /app/tests -v
+```
+
+Observed results:
+- `17 passed in 6.68s` (including POSIX-only `test_memory_limit_kills_fork_bomb_style_allocation` and `test_sandbox_blocks_network_egress`).
+- Direct outbound TCP probe (`socket.create_connection(("1.1.1.1", 53), timeout=2)`) executed through `sandbox.execute_code(...)`:
+
+```text
+ExecutionResult(
+  success=False,
+  execution_status='RuntimeError',
+  exit_code=1,
+  stdout='',
+  stderr='... OSError: [Errno 101] Network is unreachable\n',
+  execution_time_ms=24
+)
+```
+
+Workdir permissions are hardened (`0o755` directory / `0o644` script owned by `root`) so the dropped `nobody` process can read `solution.py` without write access to the script or directory.

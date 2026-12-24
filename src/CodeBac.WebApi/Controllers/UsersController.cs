@@ -5,6 +5,7 @@ using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -313,13 +314,9 @@ public class UsersController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         // ── 7. Clear the refresh-token cookie ─────────────────────────────────────
-        Response.Cookies.Append("refresh_token", "", new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.None,
-            Expires = DateTimeOffset.UnixEpoch   // immediate expiry = delete
-        });
+        Response.Cookies.Delete(
+            RefreshCookieOptions.CookieName,
+            RefreshCookieOptions.Build());
 
         return NoContent();
     }
