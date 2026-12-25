@@ -62,7 +62,10 @@ public record CodeReviewResponseDto(
 public record GenerateQuestionsRequestDto(
     Guid LessonId,
     int Count,
-    string? Difficulty = null);
+    string? Difficulty = null,
+    string? Context = null,
+    int? McqCount = null,
+    int? TrueFalseCount = null);
 
 /// <summary>One AI-generated question awaiting reviewer approval.</summary>
 public record GeneratedQuestionDto(
@@ -70,7 +73,8 @@ public record GeneratedQuestionDto(
     string Difficulty,
     IReadOnlyList<string> Options,
     int CorrectIndex,
-    string? Explanation);
+    string? Explanation,
+    string QuestionType = "MultipleChoice");
 
 /// <summary>Request payload for <c>POST /internal/index</c>.</summary>
 public record IndexContentRequestDto(

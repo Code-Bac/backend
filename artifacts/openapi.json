@@ -8092,6 +8092,16 @@
           "difficulty": {
             "type": "string",
             "nullable": true
+          },
+          "mcqCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "trueFalseCount": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         },
         "additionalProperties": false

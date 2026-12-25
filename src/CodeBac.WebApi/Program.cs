@@ -151,6 +151,26 @@ if (seedCurriculum || app.Environment.IsDevelopment())
     await CurriculumSeeder.SeedAsync(seedDb, app.Logger);
 }
 
+// ── Optional First-Secondary question bank import (AI-4) ───────────
+// Strictly opt-in (Seed:ImportQuestionBank=false by default) so existing tests and
+// minimal installs keep only the curated 585-question CurriculumSeeder baseline.
+if (app.Configuration.GetValue<bool>("Seed:ImportQuestionBank"))
+{
+    var bankPath = app.Configuration["Seed:QuestionBankPath"];
+    if (string.IsNullOrWhiteSpace(bankPath) || !File.Exists(bankPath))
+    {
+        app.Logger.LogWarning(
+            "Seed:ImportQuestionBank is true, but Seed:QuestionBankPath ('{Path}') is empty or does not exist; skipping import.",
+            bankPath);
+    }
+    else
+    {
+        await using var bankScope = app.Services.CreateAsyncScope();
+        var bankDb = bankScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        await QuestionBankImporter.ImportFromFileAsync(bankDb, bankPath, app.Logger);
+    }
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

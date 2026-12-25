@@ -340,6 +340,126 @@ public class QuestionGenerationTests : IClassFixture<TestWebApplicationFactory>
         }
     }
 
+    [Fact]
+    public async Task SendsLessonContext_SupportsTrueFalse_AndHandlesPartialCount()
+    {
+        var fakeHandler = new FakeAiHandler
+        {
+            RawGenerateQuestionsResponseOverride = """
+                {
+                  "questions": [
+                    {
+                      "questionText": "ما ناتج print(2 ** 3)؟",
+                      "questionType": "mcq",
+                      "difficulty": "Medium",
+                      "options": ["6", "8", "9", "4"],
+                      "correctIndex": 1,
+                      "explanation": "المعامل ** يرفع للأس."
+                    },
+                    {
+                      "questionText": "المعامل ** يستخدم لحساب الأس في بايثون.",
+                      "questionType": "true_false",
+                      "difficulty": "Easy",
+                      "options": ["صح", "خطأ"],
+                      "correctIndex": 0,
+                      "explanation": "نعم، ** هو معامل الأس في بايثون."
+                    }
+                  ]
+                }
+                """
+        };
+        await using var app = CreateFactoryWithFakeAi(fakeHandler);
+        var (adminId, reviewerId, lessonId) = await SeedUsersAndLessonAsync(app);
+        var adminClient = CreateClient(app, adminId, "admin");
+        var reviewerClient = CreateClient(app, reviewerId, "reviewer");
+
+        var resp = await adminClient.PostAsJsonAsync(
+            "/api/v1/admin/ai/generate-questions",
+            new GenerateQuestionsRequest(lessonId, Count: 1, Difficulty: "Medium", McqCount: 2, TrueFalseCount: 2),
+            TestJson.Options);
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var result = await resp.Content.ReadFromJsonAsync<GeneratedQuestionsResponse>(TestJson.Options);
+        result.Should().NotBeNull();
+        result!.RequestedCount.Should().Be(4);
+        result.RevisionsCreated.Should().Be(2);
+        result.RevisionIds.Should().HaveCount(2);
+
+        var outbound = fakeHandler.CapturedRequests.Should().ContainSingle(r =>
+            r.Method == HttpMethod.Post && r.Path == "/internal/generate-questions").Subject;
+        using (var reqDoc = JsonDocument.Parse(outbound.Body!))
+        {
+            reqDoc.RootElement.GetProperty("count").GetInt32().Should().Be(4);
+            reqDoc.RootElement.GetProperty("mcqCount").GetInt32().Should().Be(2);
+            reqDoc.RootElement.GetProperty("trueFalseCount").GetInt32().Should().Be(2);
+            reqDoc.RootElement.GetProperty("context").GetString().Should().Contain("exponentiation");
+        }
+
+        // Approve the TrueFalse revision and confirm live entity has QuestionType == "TrueFalse" and 2 options
+        var tfRevisionId = result.RevisionIds[1];
+        (await reviewerClient.PostAsJsonAsync(
+            $"/api/v1/review/revisions/{tfRevisionId}/approve",
+            new ApproveRevisionRequest("Approved True/False item."))).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var liveTf = await db.Questions.AsNoTracking().Include(q => q.Options)
+            .SingleAsync(q => q.LessonId == lessonId && q.QuestionType == "TrueFalse");
+        liveTf.Options.Should().HaveCount(2);
+        liveTf.Options.Should().ContainSingle(o => o.IsCorrect && o.OptionText == "صح");
+    }
+
+    [Fact]
+    public async Task LessonWithInsufficientContent_Returns400()
+    {
+        var fakeHandler = new FakeAiHandler();
+        await using var app = CreateFactoryWithFakeAi(fakeHandler);
+        var (adminId, _, lessonId) = await SeedUsersAndLessonAsync(app);
+
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            var lesson = await db.Lessons.SingleAsync(l => l.Id == lessonId);
+            lesson.Content = "Too short";
+            await db.SaveChangesAsync();
+        }
+
+        var adminClient = CreateClient(app, adminId, "admin");
+        var resp = await adminClient.PostAsJsonAsync(
+            "/api/v1/admin/ai/generate-questions",
+            new GenerateQuestionsRequest(lessonId, 2, "Easy"),
+            TestJson.Options);
+
+        resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        fakeHandler.CapturedRequests.Should().BeEmpty("AI must not be called when lesson content is insufficient");
+    }
+
+    [Fact]
+    public async Task InvalidSplitCounts_Returns400()
+    {
+        var fakeHandler = new FakeAiHandler();
+        await using var app = CreateFactoryWithFakeAi(fakeHandler);
+        var (adminId, _, lessonId) = await SeedUsersAndLessonAsync(app);
+        var adminClient = CreateClient(app, adminId, "admin");
+
+        foreach (var badRequest in new[]
+        {
+            new GenerateQuestionsRequest(lessonId, McqCount: -1, TrueFalseCount: 2),
+            new GenerateQuestionsRequest(lessonId, McqCount: 2, TrueFalseCount: -1),
+            new GenerateQuestionsRequest(lessonId, McqCount: 0, TrueFalseCount: 0),
+            new GenerateQuestionsRequest(lessonId, McqCount: 15, TrueFalseCount: 6)
+        })
+        {
+            var resp = await adminClient.PostAsJsonAsync(
+                "/api/v1/admin/ai/generate-questions",
+                badRequest,
+                TestJson.Options);
+            resp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
+        fakeHandler.CapturedRequests.Should().BeEmpty();
+    }
+
     private static async Task AssertNoRevisionsOrQuestionsForLessonAsync(
         WebApplicationFactory<Program> app,
         Guid lessonId)
@@ -422,7 +542,16 @@ public class QuestionGenerationTests : IClassFixture<TestWebApplicationFactory>
 
         var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "مادة D5", TitleEn = $"D5 Subject {Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow };
         var unit = new Unit { Id = Guid.NewGuid(), SubjectId = subject.Id, TitleAr = "وحدة D5", TitleEn = "D5 Unit", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
-        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "درس D5", TitleEn = "D5 Lesson", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
+        var lesson = new Lesson
+        {
+            Id = Guid.NewGuid(),
+            UnitId = unit.Id,
+            TitleAr = "درس D5",
+            TitleEn = "D5 Lesson",
+            Content = "Python operators include addition, subtraction, multiplication, division, and exponentiation using **.",
+            OrderIndex = 1,
+            CreatedAt = DateTime.UtcNow
+        };
         db.Subjects.Add(subject);
         db.Units.Add(unit);
         db.Lessons.Add(lesson);

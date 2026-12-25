@@ -365,7 +365,7 @@ public class ContentRevisionTests : IClassFixture<TestWebApplicationFactory>
     {
         var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "م", TitleEn = $"A8 Subject {Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow };
         var unit = new Unit { Id = Guid.NewGuid(), SubjectId = subject.Id, TitleAr = "و", TitleEn = "A8 Unit", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
-        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "د", TitleEn = "A8 Lesson", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
+        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "د", TitleEn = "A8 Lesson", Content = "Python lists store ordered collections of items and support indexing, slicing, and len().", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
         db.Subjects.Add(subject);
         db.Units.Add(unit);
         db.Lessons.Add(lesson);

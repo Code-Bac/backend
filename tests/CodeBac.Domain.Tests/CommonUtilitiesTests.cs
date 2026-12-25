@@ -210,4 +210,16 @@ public class CommonUtilitiesTests
             solutions)
             .Should().BeFalse("conceptual hints without code fences or full solution should be allowed");
     }
+
+    [Theory]
+    [InlineData(null, QuestionTypes.MultipleChoice)]
+    [InlineData("", QuestionTypes.MultipleChoice)]
+    [InlineData("mcq", QuestionTypes.MultipleChoice)]
+    [InlineData("MultipleChoice", QuestionTypes.MultipleChoice)]
+    [InlineData("true_false", QuestionTypes.TrueFalse)]
+    [InlineData("  TrueFalse  ", QuestionTypes.TrueFalse)]
+    public void QuestionTypes_Normalize_ProducesCanonicalNames(string? input, string expected)
+    {
+        QuestionTypes.Normalize(input).Should().Be(expected);
+    }
 }

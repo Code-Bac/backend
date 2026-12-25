@@ -681,7 +681,7 @@ public class PhaseDGrowthTests : IClassFixture<TestWebApplicationFactory>, IDisp
 
         var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "م", TitleEn = "AI Subject", CreatedAt = DateTime.UtcNow };
         var unit = new Unit { Id = Guid.NewGuid(), SubjectId = subject.Id, TitleAr = "و", TitleEn = "AI Unit", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
-        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "د", TitleEn = "AI Lesson", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
+        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "د", TitleEn = "AI Lesson", Content = "Python fundamentals cover variables, input conversion, conditions, loops, and basic output formatting.", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
         db.Subjects.Add(subject);
         db.Units.Add(unit);
         db.Lessons.Add(lesson);

@@ -172,9 +172,45 @@ public partial class AdminController : ControllerBase
     public async Task<ActionResult<GeneratedQuestionsResponse>> GenerateQuestions(
         [FromBody] GenerateQuestionsRequest request, CancellationToken ct)
     {
-        if (request.Count is < 1 or > 20)
+        int effectiveRequestedCount;
+        if (request.McqCount.HasValue || request.TrueFalseCount.HasValue)
         {
-            throw new AppException("Count must be between 1 and 20.", "INVALID_COUNT", 400);
+            var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+            if (request.McqCount is < 0)
+            {
+                errors["mcqCount"] = ["mcqCount cannot be negative."];
+            }
+            if (request.TrueFalseCount is < 0)
+            {
+                errors["trueFalseCount"] = ["trueFalseCount cannot be negative."];
+            }
+            if (errors.Count > 0)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    errors,
+                    ErrorCodes.ValidationError);
+            }
+
+            effectiveRequestedCount = (request.McqCount ?? 0) + (request.TrueFalseCount ?? 0);
+            if (effectiveRequestedCount is < 1 or > 20)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["count"] = ["Total requested questions (mcqCount + trueFalseCount) must be between 1 and 20."]
+                    },
+                    ErrorCodes.ValidationError);
+            }
+        }
+        else
+        {
+            if (request.Count is < 1 or > 20)
+            {
+                throw new AppException("Count must be between 1 and 20.", "INVALID_COUNT", 400);
+            }
+            effectiveRequestedCount = request.Count;
         }
 
         var lesson = await _db.Lessons
@@ -187,8 +223,26 @@ public partial class AdminController : ControllerBase
             throw new NotFoundException("Lesson", request.LessonId);
         }
 
+        var lessonContext = lesson.Content?.Trim();
+        if (string.IsNullOrEmpty(lessonContext) || lessonContext.Length < 50)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["lessonId"] = ["Lesson content must contain at least 50 characters before generating AI questions."]
+                },
+                ErrorCodes.ValidationError);
+        }
+
         var generated = await _aiService.GenerateQuestionsAsync(
-            new GenerateQuestionsRequestDto(request.LessonId, request.Count, request.Difficulty),
+            new GenerateQuestionsRequestDto(
+                request.LessonId,
+                effectiveRequestedCount,
+                request.Difficulty,
+                Context: lessonContext,
+                McqCount: request.McqCount,
+                TrueFalseCount: request.TrueFalseCount),
             ct);
 
         var descriptor = _registry.Resolve("question");
@@ -198,11 +252,13 @@ public partial class AdminController : ControllerBase
 
         foreach (var question in generated)
         {
+            var questionType = QuestionTypes.Normalize(question.QuestionType);
+
             var snapshot = JsonSerializer.Serialize(new
             {
                 lessonId = request.LessonId,
                 questionText = question.QuestionText,
-                questionType = "MultipleChoice",
+                questionType,
                 difficulty = string.IsNullOrWhiteSpace(question.Difficulty) ? "Medium" : question.Difficulty.Trim(),
                 explanation = question.Explanation,
                 options = question.Options,
@@ -233,7 +289,7 @@ public partial class AdminController : ControllerBase
             Details = JsonSerializer.Serialize(new
             {
                 lessonId = request.LessonId,
-                requested = request.Count,
+                requested = effectiveRequestedCount,
                 created = revisionIds.Count,
                 revisionIds,
                 correlationId = CorrelationContext.Current
@@ -245,11 +301,11 @@ public partial class AdminController : ControllerBase
 
         _logger.LogInformation(
             "Admin action {Action}: AI generated {Created} question revision(s) for lesson {LessonId} (requested {Requested}) by admin {AdminId}.",
-            "AI_QUESTIONS_GENERATED", revisionIds.Count, request.LessonId, request.Count, adminId);
+            "AI_QUESTIONS_GENERATED", revisionIds.Count, request.LessonId, effectiveRequestedCount, adminId);
 
         return Ok(new GeneratedQuestionsResponse(
             request.LessonId,
-            request.Count,
+            effectiveRequestedCount,
             revisionIds.Count,
             revisionIds));
     }

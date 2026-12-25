@@ -202,7 +202,10 @@ public class AiServiceClient : IAiService
                 ErrorCodes.InvalidSnapshot);
         }
 
-        var limit = Math.Clamp(request.Count, 1, MaxQuestionsCount);
+        var requestedTotal = (request.McqCount is not null || request.TrueFalseCount is not null)
+            ? (request.McqCount ?? 0) + (request.TrueFalseCount ?? 0)
+            : request.Count;
+        var limit = Math.Clamp(requestedTotal > 0 ? requestedTotal : request.Count, 1, MaxQuestionsCount);
         var slice = payload.Questions.Take(limit).ToList();
         var validated = new List<GeneratedQuestionDto>(slice.Count);
 
@@ -228,12 +231,15 @@ public class AiServiceClient : IAiService
                     ErrorCodes.InvalidSnapshot);
             }
 
+            var questionType = QuestionTypes.Normalize(q.QuestionType);
+
             validated.Add(new GeneratedQuestionDto(
                 Truncate(q.QuestionText, 2000),
                 Truncate(string.IsNullOrWhiteSpace(q.Difficulty) ? "Medium" : q.Difficulty, 32),
                 q.Options.Select(o => Truncate(o, 500)).ToList(),
                 q.CorrectIndex.Value,
-                string.IsNullOrWhiteSpace(q.Explanation) ? null : Truncate(q.Explanation, 2000)));
+                string.IsNullOrWhiteSpace(q.Explanation) ? null : Truncate(q.Explanation, 2000),
+                questionType));
         }
 
         return validated;
@@ -511,7 +517,8 @@ public class AiServiceClient : IAiService
         string? Difficulty,
         IReadOnlyList<string?>? Options,
         int? CorrectIndex,
-        string? Explanation);
+        string? Explanation,
+        string? QuestionType = null);
 
     private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionHttpPayload?>? Questions);
 }

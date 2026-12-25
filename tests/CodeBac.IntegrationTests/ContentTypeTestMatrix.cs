@@ -72,6 +72,7 @@ internal static class ContentTypeTestMatrix
             UnitId = unit.Id,
             TitleAr = $"درس أساسي {token}",
             TitleEn = $"Base Lesson {token}",
+            Content = "Python variables store values in memory and support arithmetic, strings, and boolean logic across programs.",
             OrderIndex = 1,
             CreatedAt = now
         };
@@ -113,7 +114,7 @@ internal static class ContentTypeTestMatrix
     {
         "subject" => new { titleAr = $"مادة {token}", titleEn = $"Subject {token}", description = $"Desc {token}" },
         "unit" => new { subjectId = p.SubjectId, titleAr = $"وحدة {token}", titleEn = $"Unit {token}", orderIndex = 1 },
-        "lesson" => new { unitId = p.UnitId, titleAr = $"درس {token}", titleEn = $"Lesson {token}", content = $"Body {token}", orderIndex = 1 },
+        "lesson" => new { unitId = p.UnitId, titleAr = $"درس {token}", titleEn = $"Lesson {token}", content = $"Python lesson content explaining core programming concepts and examples for {token}.", orderIndex = 1 },
         "glossary" => new { termAr = $"مصطلح {token}", termEn = $"Term {token}", definitionAr = "تعريف", definitionEn = $"Def {token}", lessonIds = new[] { p.LessonId } },
         "resource" => new { lessonId = p.LessonId, resourceType = "Article", url = $"https://example.com/{token}", title = $"Resource {token}" },
         "summary" => new { lessonId = p.LessonId, scope = "Lesson", content = $"Summary {token}" },

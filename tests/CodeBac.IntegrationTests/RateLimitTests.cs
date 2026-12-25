@@ -194,7 +194,7 @@ public class RateLimitTests : IClassFixture<TestWebApplicationFactory>
 
         var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "مادة F2", TitleEn = $"F2 Subject {Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow };
         var unit = new Unit { Id = Guid.NewGuid(), SubjectId = subject.Id, TitleAr = "وحدة F2", TitleEn = "F2 Unit", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
-        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "درس F2", TitleEn = "F2 Lesson", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
+        var lesson = new Lesson { Id = Guid.NewGuid(), UnitId = unit.Id, TitleAr = "درس F2", TitleEn = "F2 Lesson", Content = "Python control flow introduces if statements, elif branches, else fallbacks, and while loops.", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
         db.Subjects.Add(subject);
         db.Units.Add(unit);
         db.Lessons.Add(lesson);
