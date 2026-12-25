@@ -1473,7 +1473,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### G2 · Concurrency suite
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Extend `ConcurrencyRaceTests` to cover quiz retry and double submit, the hint cap, idempotency keys, lesson completion points, admin double approval, and refresh-token reuse.
 
@@ -1978,7 +1978,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **F4** — Reliability
 - [x] **F5** — Performance
 - [x] **F6** — Observability
-- [ ] **G2** — Concurrency suite
+- [x] **G2** — Concurrency suite
 - [ ] **G3** — Coverage-gap closure
 - [ ] **G4** — OpenAPI and traceability sync
 - [ ] **G5** — Load profile and evidence
