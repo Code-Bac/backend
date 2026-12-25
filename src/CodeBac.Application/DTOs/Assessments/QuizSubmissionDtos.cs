@@ -38,4 +38,5 @@ public record QuizQuestionFeedbackDto(
     bool IsCorrect,
     int PointsEarned,
     int PointsPossible,
-    string? Explanation);
+    string? Explanation,
+    string? TextbookReference = null);

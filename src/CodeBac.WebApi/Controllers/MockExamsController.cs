@@ -145,6 +145,8 @@ public class MockExamsController : ControllerBase
                     {
                         mq.QuestionId,
                         mq.Question.QuestionText,
+                        mq.Question.Difficulty,
+                        mq.Question.TextbookReference,
                         mq.OrderIndex,
                         Options = mq.Question.Options
                             .OrderBy(o => o.Id)
@@ -161,7 +163,13 @@ public class MockExamsController : ControllerBase
         }
 
         var questions = exam.Questions
-            .Select(q => new MockExamQuestionDto(q.QuestionId, q.QuestionText, q.OrderIndex, q.Options))
+            .Select(q => new MockExamQuestionDto(
+                q.QuestionId,
+                q.QuestionText,
+                q.OrderIndex,
+                q.Options,
+                DifficultyNormalizer.NormalizeOptional(q.Difficulty),
+                q.TextbookReference))
             .ToList();
 
         return Ok(new MockExamDetailDto(
@@ -395,6 +403,8 @@ public class MockExamsController : ControllerBase
             {
                 a.QuestionId,
                 Text = a.Question.QuestionText,
+                a.Question.Difficulty,
+                a.Question.TextbookReference,
                 Options = a.Question.Options
                     .Select(o => new AnswerOptionDto(o.Id, o.OptionText))
                     .ToList()
@@ -406,7 +416,9 @@ public class MockExamsController : ControllerBase
                 a.QuestionId,
                 a.Text,
                 index,
-                a.Options.OrderBy(_ => Random.Shared.Next()).ToList()))
+                a.Options.OrderBy(_ => Random.Shared.Next()).ToList(),
+                DifficultyNormalizer.NormalizeOptional(a.Difficulty),
+                a.TextbookReference))
             .ToList();
 
         var remainingSeconds = (int)Math.Max(0, Math.Floor((expiresAt - now).TotalSeconds));

@@ -482,6 +482,7 @@ public class QuizzesController : ControllerBase
                 a.SelectedOptionId,
                 Text = a.Question.QuestionText,
                 a.Question.Difficulty,
+                a.Question.TextbookReference,
                 Options = a.Question.Options
                     .Select(o => new AnswerOptionDto(o.Id, o.OptionText))
                     .ToList()
@@ -493,10 +494,11 @@ public class QuizzesController : ControllerBase
             .Select((a, index) => new QuizQuestionDto(
                 a.QuestionId,
                 a.Text,
-                NormalizeDifficulty(a.Difficulty),
+                DifficultyNormalizer.NormalizeOptional(a.Difficulty),
                 index,
                 a.Options.OrderBy(_ => Random.Shared.Next()).ToList(),
-                a.SelectedOptionId))
+                a.SelectedOptionId,
+                a.TextbookReference))
             .ToList();
 
         var remainingSeconds = (int)Math.Max(0, Math.Floor((expiresAt - now).TotalSeconds));
@@ -842,7 +844,8 @@ public class QuizzesController : ControllerBase
                     isCorrect,
                     pointsEarned,
                     pointsPossible,
-                    row.Question.Explanation));
+                    row.Question.Explanation,
+                    row.Question.TextbookReference));
             }
 
             attempt.Score = score;
@@ -965,12 +968,4 @@ public class QuizzesController : ControllerBase
             }
         }
     }
-
-    private static string NormalizeDifficulty(string? difficulty) =>
-        difficulty?.Trim().ToLowerInvariant() switch
-        {
-            "easy" => "Easy",
-            "hard" => "Hard",
-            _ => "Medium"
-        };
 }

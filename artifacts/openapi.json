@@ -8594,6 +8594,14 @@
               "$ref": "#/components/schemas/AnswerOptionDto"
             },
             "nullable": true
+          },
+          "difficulty": {
+            "type": "string",
+            "nullable": true
+          },
+          "textbookReference": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -9423,6 +9431,10 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "textbookReference": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -9460,6 +9472,10 @@
             "format": "int32"
           },
           "explanation": {
+            "type": "string",
+            "nullable": true
+          },
+          "textbookReference": {
             "type": "string",
             "nullable": true
           }

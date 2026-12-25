@@ -50,7 +50,9 @@ public record MockExamQuestionDto(
     Guid QuestionId,
     string QuestionText,
     int Order,
-    IReadOnlyList<AnswerOptionDto> Options);
+    IReadOnlyList<AnswerOptionDto> Options,
+    string? Difficulty = null,
+    string? TextbookReference = null);
 
 /// <summary>Resumable view of a mock exam attempt, returned by the attempt read endpoint.</summary>
 public record MockExamAttemptDto(

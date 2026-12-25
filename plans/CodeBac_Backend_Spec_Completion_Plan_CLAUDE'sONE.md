@@ -1521,7 +1521,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### G5 · Load profile and evidence
 
-**Status:** [ ] Not started
+**Status:** [x] Done (2026-12-25)
 
 **What to do:** Update the load profile for the new endpoints and record baseline latency evidence.
 
@@ -1541,7 +1541,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### H2 · Textbook references support
 
-**Status:** [ ] Not started
+**Status:** [x] Done (2026-12-25)
 
 **What to do:** Expose the `textbook_reference`, `estimated_duration`, and `difficulty` columns added in A2a through the relevant read DTOs. The content team fills the data.
 
@@ -1983,8 +1983,8 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **G2** — Concurrency suite
 - [x] **G3** — Coverage-gap closure
 - [x] **G4** — OpenAPI and traceability sync
-- [ ] **G5** — Load profile and evidence
-- [ ] **H2** — Textbook references support
+- [x] **G5** — Load profile and evidence
+- [x] **H2** — Textbook references support
 - [ ] **H3** — Render deployment
 - [ ] **H6** — Schema artifact
 - [ ] **H4** — Post-deployment load and pilot verification

@@ -7,7 +7,8 @@ namespace CodeBac.Application.DTOs.Assessments;
 public record QuizQuestionDto(
     Guid QuestionId,
     string Text,
-    string Difficulty,
+    string? Difficulty,
     int OrderIndex,
     IReadOnlyList<AnswerOptionDto> Options,
-    Guid? SelectedOptionId = null);
+    Guid? SelectedOptionId = null,
+    string? TextbookReference = null);

@@ -106,4 +106,17 @@ public class CommonUtilitiesTests
         parsedOffset.Offset.Should().Be(TimeSpan.Zero);
         parsedOffset.Should().Be(new DateTimeOffset(2026, 6, 15, 10, 30, 0, TimeSpan.Zero));
     }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", null)]
+    [InlineData("   ", null)]
+    [InlineData("easy", "Easy")]
+    [InlineData("  MEDIUM  ", "Medium")]
+    [InlineData("Hard", "Hard")]
+    [InlineData("  Advanced  ", "Advanced")]
+    public void DifficultyNormalizer_NormalizesOrPreservesMissing(string? input, string? expected)
+    {
+        DifficultyNormalizer.NormalizeOptional(input).Should().Be(expected);
+    }
 }
