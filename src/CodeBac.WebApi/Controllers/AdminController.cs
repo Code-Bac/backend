@@ -154,6 +154,9 @@ public partial class AdminController : ControllerBase
         });
 
         await _db.SaveChangesAsync(ct);
+        _logger.LogInformation(
+            "Admin action {Action}: post {PostId} deleted by admin {AdminId}.",
+            "COMMUNITY_POST_DELETED", id, adminId);
 
         return NoContent();
     }
@@ -239,8 +242,8 @@ public partial class AdminController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         _logger.LogInformation(
-            "AI generated {Created} question revision(s) for lesson {LessonId} (requested {Requested}).",
-            revisionIds.Count, request.LessonId, request.Count);
+            "Admin action {Action}: AI generated {Created} question revision(s) for lesson {LessonId} (requested {Requested}) by admin {AdminId}.",
+            "AI_QUESTIONS_GENERATED", revisionIds.Count, request.LessonId, request.Count, adminId);
 
         return Ok(new GeneratedQuestionsResponse(
             request.LessonId,

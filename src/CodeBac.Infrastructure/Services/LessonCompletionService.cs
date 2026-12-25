@@ -6,6 +6,7 @@ using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CodeBac.Infrastructure.Services;
 
@@ -13,11 +14,16 @@ public sealed class LessonCompletionService : ILessonCompletionService
 {
     private readonly CodeBacDbContext _db;
     private readonly IPointsService _points;
+    private readonly ILogger<LessonCompletionService> _logger;
 
-    public LessonCompletionService(CodeBacDbContext db, IPointsService points)
+    public LessonCompletionService(
+        CodeBacDbContext db,
+        IPointsService points,
+        ILogger<LessonCompletionService> logger)
     {
         _db = db;
         _points = points;
+        _logger = logger;
     }
 
     public async Task<LessonProgressResult?> SyncAfterExerciseSubmissionAsync(
@@ -139,6 +145,11 @@ public sealed class LessonCompletionService : ILessonCompletionService
         }
 
         await tx.CommitAsync(ct);
+
+        if (pointsAwarded > 0)
+        {
+            PointsService.LogAwarded(_logger, studentId, pointsAwarded, "lesson_completion");
+        }
 
         return new LessonProgressResult(progress.Status, progress.CompletionPercentage, pointsAwarded);
     }

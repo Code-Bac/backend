@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using CodeBac.Application;
 using CodeBac.Application.Common;
@@ -24,10 +25,11 @@ builder.Configuration
     .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
 
 // ── Serilog ────────────────────────────────────────────────────────
-builder.Host.UseSerilog((ctx, lc) => lc
+builder.Host.UseSerilog((ctx, services, lc) => lc
     .ReadFrom.Configuration(ctx.Configuration)
+    .ReadFrom.Services(services)
     .Enrich.FromLogContext()
-    .WriteTo.Console());
+    .WriteTo.Console(outputTemplate: Program.ConsoleOutputTemplate));
 
 // ── Database ───────────────────────────────────────────────────────
 // "DatabaseProvider" (optional) selects a named connection string, e.g. "Local" or "Neon".
@@ -141,9 +143,26 @@ if (app.Environment.IsDevelopment())
 // Correlation ID must wrap Serilog request logging, CORS preflight, and downstream middleware
 // so every response and log line carries X-Correlation-Id.
 app.UseMiddleware<CorrelationIdMiddleware>();
-app.UseSerilogRequestLogging();
+app.UseSerilogRequestLogging(options =>
+{
+    options.EnrichDiagnosticContext = (diagnosticContext, httpContext) =>
+    {
+        diagnosticContext.Set("CorrelationId", httpContext.TraceIdentifier);
+        var userId = httpContext.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (Guid.TryParse(userId, out var parsedUserId))
+        {
+            diagnosticContext.Set("UserId", parsedUserId);
+        }
+    };
+});
 app.UseCors("VercelPolicy");
 app.UseCodeBacMiddleware();
 app.MapControllers();
 
 app.Run();
+
+public partial class Program
+{
+    public const string ConsoleOutputTemplate =
+        "[{Timestamp:HH:mm:ss} {Level:u3}] [{CorrelationId}] {Message:lj} {Properties:j}{NewLine}{Exception}";
+}

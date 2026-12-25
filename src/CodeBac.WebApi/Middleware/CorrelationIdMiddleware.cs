@@ -26,7 +26,7 @@ public class CorrelationIdMiddleware
 
         var previous = CorrelationContext.Current;
         CorrelationContext.Current = correlationId;
-        using var logScope = LogContext.PushProperty("CorrelationId", correlationId);
+        using var serilogScope = LogContext.PushProperty("CorrelationId", correlationId);
         try
         {
             await _next(context);

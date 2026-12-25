@@ -2,6 +2,7 @@ using System.Data;
 using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CodeBac.Infrastructure.Services;
 
@@ -12,10 +13,12 @@ namespace CodeBac.Infrastructure.Services;
 public sealed class PointsService : IPointsService
 {
     private readonly CodeBacDbContext _db;
+    private readonly ILogger<PointsService> _logger;
 
-    public PointsService(CodeBacDbContext db)
+    public PointsService(CodeBacDbContext db, ILogger<PointsService> logger)
     {
         _db = db;
+        _logger = logger;
     }
 
     public Task<int> AwardOnceAsync(
@@ -45,6 +48,7 @@ public sealed class PointsService : IPointsService
             : null;
 
         var totalAwarded = 0;
+        var awardedCount = 0;
         foreach (var (points, reason) in awards)
         {
             if (points <= 0)
@@ -59,9 +63,14 @@ public sealed class PointsService : IPointsService
                 VALUES ({Guid.NewGuid()}, {studentId}, {points}, {reason}, {now})
                 ON CONFLICT (student_id, reason) DO NOTHING;", ct);
 
-            totalAwarded += rowsInserted * points;
+            if (rowsInserted > 0)
+            {
+                totalAwarded += rowsInserted * points;
+                awardedCount += rowsInserted;
+            }
         }
 
+        var badgesGranted = 0;
         if (totalAwarded > 0)
         {
             await _db.Database.ExecuteSqlInterpolatedAsync($@"
@@ -69,15 +78,46 @@ public sealed class PointsService : IPointsService
                 SET total_points = total_points + {totalAwarded}
                 WHERE student_id = {studentId};", ct);
 
-            await AwardMilestoneBadgesAsync(_db, studentId, now, ct);
+            badgesGranted = await AwardMilestoneBadgesAsync(_db, studentId, now, ct);
         }
 
         if (ownedTx is not null)
         {
             await ownedTx.CommitAsync(ct);
+
+            if (totalAwarded > 0)
+            {
+                _logger.LogInformation(
+                    "Points {Event}: awarded {PointsAwarded} points to student {StudentId} for {AwardCount} reason(s) from {Source}; badgesGranted={BadgesGranted}.",
+                    "awarded",
+                    totalAwarded,
+                    studentId,
+                    awardedCount,
+                    "points_service",
+                    badgesGranted);
+            }
         }
 
         return totalAwarded;
+    }
+
+    public static void LogAwarded(
+        ILogger logger,
+        Guid studentId,
+        int pointsAwarded,
+        string source)
+    {
+        if (pointsAwarded <= 0)
+        {
+            return;
+        }
+
+        logger.LogInformation(
+            "Points {Event}: awarded {PointsAwarded} points to student {StudentId} from {Source}.",
+            "awarded",
+            pointsAwarded,
+            studentId,
+            source);
     }
 
     public static async Task<int> AwardMilestoneBadgesAsync(

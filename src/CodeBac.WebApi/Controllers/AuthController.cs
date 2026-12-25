@@ -102,6 +102,7 @@ public class AuthController : ControllerBase
             await tx.CommitAsync(ct);
 
             await SendEmailConfirmationLinkAsync(appUser, ct);
+            _logger.LogInformation("Auth {Event} succeeded for user {UserId} with role {Role}.", "register_student", appUser.Id, "student");
 
             return StatusCode(201);
         }
@@ -163,6 +164,7 @@ public class AuthController : ControllerBase
             await tx.CommitAsync(ct);
 
             await SendEmailConfirmationLinkAsync(appUser, ct);
+            _logger.LogInformation("Auth {Event} succeeded for user {UserId} with role {Role}.", "register_parent", appUser.Id, "parent");
 
             return StatusCode(201);
         }
@@ -188,6 +190,7 @@ public class AuthController : ControllerBase
             }
         }
 
+        _logger.LogInformation("Auth {Event} processed.", "resend_verification");
         return NoContent();
     }
 
@@ -198,24 +201,34 @@ public class AuthController : ControllerBase
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
         if (appUser == null)
+        {
+            _logger.LogWarning("Auth {Event} failed ({Reason}).", "login", "invalid_credentials");
             throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
+        }
 
         if (await _userManager.IsLockedOutAsync(appUser))
+        {
+            _logger.LogWarning("Auth {Event} blocked ({Reason}) for user {UserId}.", "login", "account_locked", appUser.Id);
             throw new AppException(
                 "Account is temporarily locked due to too many failed login attempts.",
                 ErrorCodes.AccountLocked,
                 StatusCodes.Status429TooManyRequests);
+        }
 
         var passwordValid = await _userManager.CheckPasswordAsync(appUser, dto.Password);
         if (!passwordValid)
         {
             await _userManager.AccessFailedAsync(appUser);
             if (await _userManager.IsLockedOutAsync(appUser))
+            {
+                _logger.LogWarning("Auth {Event} blocked ({Reason}) for user {UserId}.", "login", "account_locked", appUser.Id);
                 throw new AppException(
                     "Account is temporarily locked due to too many failed login attempts.",
                     ErrorCodes.AccountLocked,
                     StatusCodes.Status429TooManyRequests);
+            }
 
+            _logger.LogWarning("Auth {Event} failed ({Reason}) for user {UserId}.", "login", "invalid_credentials", appUser.Id);
             throw new AppException("Invalid credentials.", ErrorCodes.InvalidCredentials, StatusCodes.Status401Unauthorized);
         }
 
@@ -228,10 +241,16 @@ public class AuthController : ControllerBase
         // is never enumerated without valid credentials.
         var domainUser = await _db.Users.FindAsync(new object[] { appUser.Id }, ct);
         if (domainUser is { IsActive: false })
+        {
+            _logger.LogWarning("Auth {Event} blocked ({Reason}) for user {UserId}.", "login", "account_suspended", appUser.Id);
             throw new ForbiddenException("Account is suspended.", ErrorCodes.AccountSuspended);
+        }
 
         if (!appUser.EmailConfirmed)
+        {
+            _logger.LogWarning("Auth {Event} blocked ({Reason}) for user {UserId}.", "login", "email_not_verified", appUser.Id);
             throw new ForbiddenException("Email address has not been verified.", ErrorCodes.EmailNotVerified);
+        }
 
         var roles = await _userManager.GetRolesAsync(appUser);
         var primaryRole = (roles.FirstOrDefault() ?? string.Empty).ToLowerInvariant();
@@ -293,6 +312,7 @@ public class AuthController : ControllerBase
         }
 
         AppendRefreshCookie(rawRefreshToken);
+        _logger.LogInformation("Auth {Event} succeeded for user {UserId} with role {Role}.", "login", appUser.Id, primaryRole);
 
         return Ok(new AuthResponseDto(
             AccessToken: accessToken,
@@ -371,6 +391,7 @@ public class AuthController : ControllerBase
         }
 
         AppendRefreshCookie(newRaw);
+        _logger.LogInformation("Auth {Event} succeeded for user {UserId} family {FamilyId}.", "refresh", stored.UserId, stored.FamilyId);
 
         return Ok(new
         {
@@ -383,14 +404,20 @@ public class AuthController : ControllerBase
     [HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
+        Guid? loggedOutUserId = null;
         if (Request.Cookies.TryGetValue("refresh_token", out var rawToken))
         {
             var hash = _tokenService.HashToken(rawToken);
             var stored = await _db.RefreshTokens.FirstOrDefaultAsync(r => r.TokenHash == hash, ct);
-            if (stored != null) stored.IsRevoked = true;
+            if (stored != null)
+            {
+                stored.IsRevoked = true;
+                loggedOutUserId = stored.UserId;
+            }
             await _db.SaveChangesAsync(ct);
         }
         DeleteRefreshCookie();
+        _logger.LogInformation("Auth {Event} succeeded for user {UserId}.", "logout", loggedOutUserId);
         return NoContent();
     }
 
@@ -423,6 +450,7 @@ public class AuthController : ControllerBase
         }
 
         await tx.CommitAsync(ct);
+        _logger.LogInformation("Auth {Event} succeeded for user {UserId}.", "verify_email", userId);
 
         return Ok(new { message = "Email confirmed successfully." });
     }
@@ -466,6 +494,7 @@ public class AuthController : ControllerBase
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.IsRevoked, true), ct);
 
         await tx.CommitAsync(ct);
+        _logger.LogInformation("Auth {Event} succeeded for user {UserId}.", "change_password", appUser.Id);
 
         return NoContent();
     }
@@ -482,6 +511,7 @@ public class AuthController : ControllerBase
             var resetLink = $"/auth/reset-password?email={Uri.EscapeDataString(appUser.Email!)}&token={Uri.EscapeDataString(token)}";
             await _emailSender.SendPasswordResetAsync(appUser.Email!, appUser.FullName, resetLink, ct);
         }
+        _logger.LogInformation("Auth {Event} processed.", "forgot_password");
         return NoContent();
     }
 
@@ -503,6 +533,7 @@ public class AuthController : ControllerBase
         await _db.SaveChangesAsync(ct);
 
         await tx.CommitAsync(ct);
+        _logger.LogInformation("Auth {Event} succeeded for user {UserId}.", "reset_password", appUser.Id);
 
         return NoContent();
     }
@@ -546,7 +577,7 @@ public class AuthController : ControllerBase
     {
         await RevokeTokenFamilyAsync(familyId, ct);
         DeleteRefreshCookie();
-        _logger.LogWarning("Refresh token reuse detected for user {UserId}, family {FamilyId}. Family revoked.", userId, familyId);
+        _logger.LogWarning("Auth {Event}: refresh token reuse detected for user {UserId}, family {FamilyId}. Family revoked.", "refresh_reuse_revoked", userId, familyId);
     }
 
     private Task RevokeTokenFamilyAsync(Guid familyId, CancellationToken ct) =>

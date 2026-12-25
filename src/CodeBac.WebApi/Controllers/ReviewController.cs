@@ -187,8 +187,8 @@ public class ReviewController : ControllerBase
         await tx.CommitAsync(ct);
 
         _logger.LogInformation(
-            "Revision {RevisionId} ({EntityType}:{EntityId}) approved by {ReviewerId}.",
-            revision.Id, revision.EntityType, revision.EntityId, reviewerId);
+            "Review action {Action}: revision {RevisionId} ({EntityType}:{EntityId}) approved by {ReviewerId}.",
+            "REVISION_APPROVED", revision.Id, revision.EntityType, revision.EntityId, reviewerId);
 
         return NoContent();
     }
@@ -285,6 +285,10 @@ public class ReviewController : ControllerBase
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        _logger.LogInformation(
+            "Review action {Action}: revision {RevisionId} ({EntityType}:{EntityId}) updated to {Status} by {ReviewerId}.",
+            auditAction, revision.Id, revision.EntityType, revision.EntityId, targetStatus, reviewerId);
 
         return NoContent();
     }

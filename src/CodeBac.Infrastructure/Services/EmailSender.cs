@@ -19,16 +19,16 @@ public class EmailSender : IEmailSender
     public Task SendEmailConfirmationAsync(string toEmail, string fullName, string confirmationLink, CancellationToken ct = default)
     {
         _logger.LogInformation(
-            "[EMAIL - DEV ONLY] Confirmation link for {FullName} <{Email}>: {Link}",
-            fullName, toEmail, confirmationLink);
+            "Email dispatch {Event} queued (dev placeholder; recipient and token redacted).",
+            "email_confirmation_queued");
         return Task.CompletedTask;
     }
 
     public Task SendPasswordResetAsync(string toEmail, string fullName, string resetLink, CancellationToken ct = default)
     {
         _logger.LogInformation(
-            "[EMAIL - DEV ONLY] Password reset link for {FullName} <{Email}>: {Link}",
-            fullName, toEmail, resetLink);
+            "Email dispatch {Event} queued (dev placeholder; recipient and token redacted).",
+            "password_reset_queued");
         return Task.CompletedTask;
     }
 }

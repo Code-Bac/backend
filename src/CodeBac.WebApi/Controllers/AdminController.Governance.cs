@@ -179,10 +179,12 @@ public partial class AdminController
             }
         }
 
+        var promoted = false;
         if (user.Role != UserRole.Reviewer)
         {
             var previousRole = user.Role.ToString().ToLowerInvariant();
             user.Role = UserRole.Reviewer;
+            promoted = true;
 
             _db.AuditLogs.Add(new AuditLog
             {
@@ -201,6 +203,13 @@ public partial class AdminController
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        if (promoted)
+        {
+            _logger.LogInformation(
+                "Admin action {Action}: user {TargetUser} promoted to reviewer by admin {AdminId}.",
+                "USER_PROMOTED_TO_REVIEWER", id, adminId);
+        }
 
         return Ok(new AdminUserDto(
             user.Id,
@@ -315,6 +324,10 @@ public partial class AdminController
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+
+        _logger.LogInformation(
+            "Admin action {Action}: reviewer {TargetUser} created by admin {AdminId}.",
+            "REVIEWER_CREATED", appUser.Id, adminId);
 
         return StatusCode(StatusCodes.Status201Created, new ReviewerAccountDto(
             appUser.Id,

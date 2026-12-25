@@ -1453,7 +1453,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### F6 · Observability
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Emit the correlation id on every response and outbound call, and add structured logs for auth, points, attempts, and admin actions.
 
@@ -1977,7 +1977,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **F3** — Security hardening
 - [x] **F4** — Reliability
 - [x] **F5** — Performance
-- [ ] **F6** — Observability
+- [x] **F6** — Observability
 - [ ] **G2** — Concurrency suite
 - [ ] **G3** — Coverage-gap closure
 - [ ] **G4** — OpenAPI and traceability sync

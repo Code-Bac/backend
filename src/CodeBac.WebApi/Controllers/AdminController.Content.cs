@@ -181,6 +181,7 @@ public partial class AdminController
         AddRevisionAuditLog(adminId, "CONTENT_REVISION_CREATED", revision, descriptor.CanonicalType, now);
 
         await _db.SaveChangesAsync(ct);
+        LogRevisionAction(adminId, "CONTENT_REVISION_CREATED", revision, descriptor.CanonicalType);
 
         return StatusCode(StatusCodes.Status201Created, ToRevisionSummaryDto(revision));
     }
@@ -231,6 +232,7 @@ public partial class AdminController
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        LogRevisionAction(adminId, "CONTENT_REVISION_UPDATED", revision, descriptor.CanonicalType);
 
         return StatusCode(StatusCodes.Status201Created, ToRevisionSummaryDto(revision));
     }
@@ -277,6 +279,12 @@ public partial class AdminController
         }
 
         await tx.CommitAsync(ct);
+        if (result == SoftDeleteResult.Deleted)
+        {
+            _logger.LogInformation(
+                "Admin action {Action}: {EntityType}:{EntityId} soft-deleted by admin {AdminId}.",
+                "CONTENT_SOFT_DELETED", descriptor.CanonicalType, id, adminId);
+        }
         return NoContent();
     }
 
@@ -321,6 +329,12 @@ public partial class AdminController
         }
 
         await tx.CommitAsync(ct);
+        if (result == RestoreResult.Restored)
+        {
+            _logger.LogInformation(
+                "Admin action {Action}: {EntityType}:{EntityId} restored by admin {AdminId}.",
+                "CONTENT_RESTORED", descriptor.CanonicalType, id, adminId);
+        }
         return NoContent();
     }
 
@@ -389,6 +403,7 @@ public partial class AdminController
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        LogRevisionAction(adminId, "REVISION_SUBMITTED", revision, descriptor.CanonicalType);
 
         return Ok(ToRevisionSummaryDto(revision));
     }
@@ -447,6 +462,7 @@ public partial class AdminController
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        LogRevisionAction(adminId, "REVISION_RESUBMITTED", revision, descriptor.CanonicalType);
 
         return Ok(ToRevisionSummaryDto(revision));
     }
@@ -472,6 +488,11 @@ public partial class AdminController
             }, SnapshotOptions),
             CreatedAt = now
         });
+
+    private void LogRevisionAction(Guid adminId, string action, ContentRevision revision, string entityType) =>
+        _logger.LogInformation(
+            "Admin action {Action}: revision {RevisionId} ({EntityType}:{EntityId}) status {Status} by admin {AdminId}.",
+            action, revision.Id, entityType, revision.EntityId, revision.Status, adminId);
 
     private static RevisionSummaryDto ToRevisionSummaryDto(ContentRevision revision) =>
         new(

@@ -5,6 +5,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -559,6 +560,14 @@ public class ExercisesController : ControllerBase
                 await _db.SaveChangesAsync(ct);
                 await tx.CommitAsync(ct);
 
+                _logger.LogWarning(
+                    "Exercise attempt {Event}: submission {SubmissionId} for student {StudentId} on exercise {ExerciseId} refunded due to {Status}.",
+                    "refunded",
+                    submissionId,
+                    studentId,
+                    id,
+                    finalStatus);
+
                 throw runnerFailure ?? new ServiceUnavailableException(
                     "Execution engine unavailable.",
                     ErrorCodes.RunnerUnavailable);
@@ -609,9 +618,30 @@ public class ExercisesController : ControllerBase
                     ct);
             }
 
-            await _lessonCompletion.SyncAfterExerciseSubmissionAsync(studentId, id, now, ct);
+            var lessonResult = await _lessonCompletion.SyncAfterExerciseSubmissionAsync(studentId, id, now, ct);
 
             await tx.CommitAsync(ct);
+
+            if (pointsAwarded > 0)
+            {
+                PointsService.LogAwarded(_logger, studentId, pointsAwarded, "exercise_submission");
+            }
+
+            if (lessonResult is { PointsAwarded: > 0 })
+            {
+                PointsService.LogAwarded(_logger, studentId, lessonResult.PointsAwarded, "lesson_completion");
+            }
+
+            _logger.LogInformation(
+                "Exercise attempt {Event}: submission {SubmissionId} attempt {AttemptNumber} for student {StudentId} on exercise {ExerciseId} status {Status} isCorrect {IsCorrect} points {PointsAwarded}.",
+                "submitted",
+                submissionId,
+                assignedAttempt,
+                studentId,
+                id,
+                finalStatus,
+                sub.IsCorrect,
+                pointsAwarded);
 
             if (shouldRequestAiReview)
             {

@@ -7,6 +7,7 @@ using CodeBac.Application.Services;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -870,6 +871,11 @@ public class QuizzesController : ControllerBase
             }
 
             await tx.CommitAsync(ct);
+
+            if (pointsAwarded > 0)
+            {
+                PointsService.LogAwarded(_logger, studentId, pointsAwarded, "quiz_submission");
+            }
 
             _logger.LogInformation(
                 "Submitted quiz attempt {AttemptId} for student {StudentId} on quiz {QuizId}: score {Score}/{MaxScore}, counted {CountedScore} ({ScorePolicy}), correct {CorrectCount}/{Total}, points {PointsAwarded}.",

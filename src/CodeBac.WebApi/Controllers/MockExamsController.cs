@@ -4,6 +4,7 @@ using CodeBac.Application.DTOs.Assessments;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
 using CodeBac.Infrastructure.Persistence;
+using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -585,6 +586,11 @@ public class MockExamsController : ControllerBase
                 : attempt.Score;
 
             await tx.CommitAsync(ct);
+
+            if (pointsAwarded > 0)
+            {
+                PointsService.LogAwarded(_logger, studentId, pointsAwarded, "mock_exam_submission");
+            }
 
             var consumedAttempts = await _db.MockExamAttempts
                 .AsNoTracking()
