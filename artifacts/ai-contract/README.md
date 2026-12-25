@@ -1,19 +1,46 @@
-# CodeBac AI Service Contract (`codebac-ai`, §15.7)
+# CodeBac AI Gateway Contract (`ai-gateway/`)
 
-This document defines the frozen HTTP/JSON contract between the CodeBac Main Backend and the external `codebac-ai` microservice.
+This document defines the unified HTTP/JSON contract between `CodeBac.Backend` (`AiServiceClient`) and the Python FastAPI **AI Gateway adapter** (`ai-gateway/`), which bridges all upstream AI team microservices without modifying their original repositories.
 
-> **Scope note:** `codebac-ai` provides the **RAG Tutor** (`POST /tutor/ask`, `GET /lessons`) and internal AI proxy endpoints. Personalization, weak-topic analytics, and learning recommendations are computed strictly inside the Main Backend (`WeakTopicService` / Phase D `D1`) — there is no AI recommendations endpoint or dependency.
+> **Scope note:** Personalization, weak-topic analytics, and learning recommendations remain **100% backend-owned** (`WeakTopicService` / `RecommendationService`). There is no external AI recommendations endpoint or dependency.
+
+---
+
+## Architecture & Upstream Routing
+
+| Gateway Endpoint | Auth | Upstream Target | Notes |
+|---|---|---|---|
+| `GET /health` | None | Local liveness | Returns `{ status, service }` |
+| `GET /internal/health` | `X-Internal-Key` | Concurrent probes to configured upstreams | Returns `{ ok, services: { tutor, codeReview, summary, questionGenerator } }` |
+| `POST /tutor/ask` | `X-Internal-Key` | `TUTOR_SERVICE_URL/tutor/ask` (`codebac-ai-newwww :8000`) | Maps `in_scope` -> `outOfScope`, formats textbook citations, caps history to last 6 messages |
+| `GET /lessons` | `X-Internal-Key` | `TUTOR_SERVICE_URL/lessons` (`codebac-ai-newwww :8000`) | Flattens `{ unit: [lessons] }` to `{ lessons: [...] }` with deterministic ASCII IDs |
+| `POST /internal/code-review` | `X-Internal-Key` | `REVIEW_SERVICE_URL/review` (`codebac-ai-newwww :8001`) | Returns structured `{ feedback, looksCorrect, suggestions, syntaxError }` |
+| `POST /internal/hint` | `X-Internal-Key` | `REVIEW_SERVICE_URL/review` (`codebac-ai-newwww :8001`) | Socratic hint; returns `{ hint: "", isFallback: true }` when student has no code or output leaks a code fence |
+| `POST /internal/generate-questions` | `X-Internal-Key` | `QGEN_SERVICE_URL/api/v1/question-generator/generate` | Auto-batches `<= 3` items per upstream request, maps `snake_case` -> `camelCase`, drops invalid/duplicate items |
+| `POST /internal/summarize-pdf` | `X-Internal-Key` | `SUMMARY_SERVICE_URL/api/ai/summarize-pdf` (`summary_AI :8002`) | Summarizes textbook PDF page range and returns `mainPoints` + `keyConcepts` |
+| `POST /internal/index` | `X-Internal-Key` | Optional indexing hook | Retained in `IAiService` contract; not currently served by upstream `ai-gateway` |
 
 ---
 
 ## Protocol Rules
 
-- **Authentication header:** `X-Internal-Key: <AiService:InternalKey>` sent on outbound calls when configured (never logged).
-- **Correlation header:** `X-Correlation-Id: <correlation-id>` forwarded on every request.
-- **Timeout:** bounded by `AiService:TimeoutSeconds` (default `10` seconds).
-- **No PII:** Never include user emails, full names, phone numbers, or account identifiers in AI requests.
-- **Output validation:** The Main Backend validates IDs, caps string/array lengths, and rejects malformed records before persisting or returning AI output.
-- **Error envelope:** Non-2xx responses use RFC 7807 Problem Details; backend callers map unreachable/timed-out configured calls to `503 AI_UNAVAILABLE` (or `503 AI_FEEDBACK_UNAVAILABLE` for background review retries) and degrade gracefully when `AiService:BaseUrl` is unset.
+- **Authentication header:** `X-Internal-Key: <AiService:InternalKey>` sent on outbound calls when configured and validated in `ai-gateway` using UTF-8 constant-time `hmac.compare_digest` (never logged).
+- **Correlation header:** `X-Correlation-Id: <correlation-id>` forwarded on every request (printable ASCII only).
+- **Timeouts & retries:**
+  - `AiService:TimeoutSeconds` defaults to `65` seconds.
+  - `AiService:QuestionGenerationTimeoutSeconds` is set to `120` seconds in `appsettings.json` (nullable in `AiServiceOptions`; falls back to `TimeoutSeconds` if unset).
+  - `AiService:MaxRetryAttempts` defaults to `0` for slow LLM calls.
+  - Per-operation timeouts execute inside Polly's `TimeoutGenerator` via `AiErrorParser.RequestTimeoutKey`.
+  - `503` responses whose `detail.code` is `rate_limit`, `auth`, or `not_configured` are never retried.
+- **Structured error propagation:** `AiErrorParser` reads up to 8 KB of upstream error JSON and surfaces `detail.code` via `ProblemDetails.Extensions["aiReason"]` without exposing internal stack traces or secrets.
+- **No PII:** Never send user emails, full names, phone numbers, or account identifiers to AI services.
+- **Output validation & guards:**
+  - Backend caps lengths/counts across tutor answers, sources, code-review suggestions (max 3), hints, generated questions, summaries (max 16,000 chars), main points (max 20), and glossary concepts (max 30, deduplicated).
+  - `SolutionLeakGuard` blocks triple-backtick fences and whitespace-normalized exact matches (`>= 8` chars) of `exercise.SolutionCode` in both `solver` tutor replies and Socratic hints.
+  - `QuestionTypes.Normalize` maps `"true_false"` / `"TrueFalse"` -> `"TrueFalse"`, otherwise `"MultipleChoice"`.
+- **Optional First-Secondary question bank import:**
+  - `Seed:ImportQuestionBank` defaults to `false` (opt-in via `Seed:QuestionBankPath` pointing to `questions_all.json`).
+  - Imports validated `grade == "first"` rows only (Secondary 2 remains deferred per `DEF-2`), idempotently deduplicated by `(LessonId, NormalizedQuestionText)`.
 
 ---
 
@@ -31,26 +58,26 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
   ],
   "weakTopics": ["Loops & Iteration"],
   "lessonId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "language": "python"
+  "lessonName": "الحلقات التكرارية",
+  "selectedText": "while condition:",
+  "language": "ar",
+  "mode": "tutor",
+  "allowFullSolution": false
 }
 ```
 
 **Response (`200 OK`)**
 ```json
 {
-  "answer": "A while loop checks its condition before every iteration and stops once the condition becomes False.",
+  "answer": "حلقة while تتحقق من الشرط قبل كل تكرار وتتوقف عندما يصبح الشرط False.",
   "sources": [
     {
-      "sourceType": "lesson",
-      "sourceId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-      "title": "Lesson 4: While Loops"
-    },
-    {
-      "sourceType": "summary",
-      "sourceId": "7b21c440-41e0-4450-861e-98119b1e2002",
-      "title": "Loop Termination Pitfalls"
+      "sourceType": "textbook",
+      "sourceId": "tb_a1b2c3d4e5f60718_p42",
+      "title": "الحلقات التكرارية (صفحة 42)"
     }
   ],
+  "citations": ["الحلقات التكرارية (صفحة 42)"],
   "outOfScope": false
 }
 ```
@@ -64,9 +91,9 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
 {
   "lessons": [
     {
-      "lessonId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-      "title": "While Loops",
-      "unitTitle": "Control Flow"
+      "lessonId": "ls_0123456789abcdef",
+      "title": "تقنيات المعلومات للسلامة [1]: التشفير",
+      "unitTitle": "الوحدة الثانية: الأمن السيبراني"
     }
   ]
 }
@@ -82,6 +109,7 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
   "exerciseStatement": "Read two integers and print their sum.",
   "language": "python",
   "sourceCode": "a = int(input())\nb = int(input())\nprint(a + b)",
+  "replyLanguage": "ar",
   "testResults": [
     {
       "input": "3\n5\n",
@@ -96,9 +124,20 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
 **Response (`200 OK`)**
 ```json
 {
-  "feedback": "Clean solution! You parsed both inputs directly and printed the sum without unnecessary variables."
+  "feedback": "حل واضح ومختصر ويؤدي المطلوب بدقة.",
+  "looksCorrect": true,
+  "suggestions": [
+    {
+      "title": "إضافة تعليقات توضيحية",
+      "why": "يساعد على قراءة الكود بسهولة عند التوسع.",
+      "example": "    total = a + b"
+    }
+  ],
+  "syntaxError": null
 }
 ```
+
+*(Backend stores structured reviews as compact JSON in `EXERCISE_SUBMISSIONS.ai_feedback` via `CodeReviewFeedbackCodec`, keeping legacy plain-text rows readable with zero DB migration.)*
 
 ---
 
@@ -110,14 +149,24 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
   "exerciseStatement": "Read two integers and print their sum.",
   "sourceCode": "a = input()",
   "hintNumber": 1,
-  "language": "python"
+  "language": "python",
+  "replyLanguage": "ar"
 }
 ```
 
-**Response (`200 OK`)**
+**Response (`200 OK` — Socratic hint)**
 ```json
 {
-  "hint": "Remember that input() returns a string — convert each line with int() before adding."
+  "hint": "تذكّر أن دالة input() تعيد نصًا — ما الدالة التي تحوّل النص إلى عدد صحيح قبل الجمع؟",
+  "isFallback": false
+}
+```
+
+**Response (`200 OK` — explicit fallback)**
+```json
+{
+  "hint": "",
+  "isFallback": true
 }
 ```
 
@@ -129,8 +178,11 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
 ```json
 {
   "lessonId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "count": 2,
-  "difficulty": "Medium"
+  "count": 4,
+  "difficulty": "Medium",
+  "context": "Python operators include addition, subtraction, multiplication, division, and exponentiation using **.",
+  "mcqCount": 2,
+  "trueFalseCount": 2
 }
 ```
 
@@ -139,47 +191,85 @@ This document defines the frozen HTTP/JSON contract between the CodeBac Main Bac
 {
   "questions": [
     {
-      "questionText": "What is the output of print(type(5))?",
+      "questionText": "ما ناتج print(2 ** 3)؟",
+      "questionType": "MultipleChoice",
       "difficulty": "Medium",
-      "options": ["<class 'str'>", "<class 'int'>", "<class 'float'>"],
+      "options": ["6", "8", "9", "4"],
       "correctIndex": 1,
-      "explanation": "5 is an integer literal in Python."
+      "explanation": "المعامل ** يرفع للأس في بايثون."
+    },
+    {
+      "questionText": "المعامل ** يستخدم لحساب الأس في بايثون.",
+      "questionType": "TrueFalse",
+      "difficulty": "Medium",
+      "options": ["صح", "خطأ"],
+      "correctIndex": 0,
+      "explanation": "نعم، ** هو معامل الأس."
     }
   ]
 }
 ```
 
+*(Backend requires `lesson.Content.Trim().Length >= 50` and saves all generated questions as `PendingReview` `ContentRevision` rows awaiting reviewer approval.)*
+
 ---
 
-### 6. `POST /internal/index`
+### 6. `POST /internal/summarize-pdf`
 
 **Request**
 ```json
 {
-  "sourceType": "lesson",
-  "sourceId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
-  "text": "Python variables bind names to objects dynamically.",
-  "metadata": {
-    "unit": "Variables & Types"
-  }
+  "subject": "البرمجة والذكاء الاصطناعي",
+  "unit": "وحدة الأمن السيبراني",
+  "lessonTitle": "درس التشفير",
+  "startPage": 10,
+  "endPage": 14,
+  "pdfFile": "textbook.pdf"
 }
 ```
 
 **Response (`200 OK`)**
 ```json
 {
-  "chunksIndexed": 3
+  "lessonTitle": "درس التشفير",
+  "summary": "يتناول هذا الدرس أساسيات التشفير لحماية البيانات أثناء النقل والتخزين.",
+  "mainPoints": [
+    "التشفير المتماثل يستخدم مفتاحًا واحدًا",
+    "التشفير غير المتماثل يستخدم مفتاحين"
+  ],
+  "keyConcepts": [
+    {
+      "term": "التشفير المتماثل",
+      "definition": "طريقة تشفير تستخدم نفس المفتاح للتشفير وفك التشفير."
+    }
+  ]
 }
 ```
+
+*(Backend endpoint `POST /api/v1/admin/ai/generate-summary` creates `PendingReview` `ContentRevision` rows for `summary` and optional `glossary` terms; nothing is published until approved.)*
 
 ---
 
-### 7. `GET /internal/health`
+### 7. `GET /health` & `GET /internal/health`
 
-**Response (`200 OK`)**
+**`GET /health` (`200 OK`, unauthenticated)**
 ```json
 {
-  "ok": true
+  "status": "healthy",
+  "service": "codebac-ai-gateway"
 }
 ```
 
+**`GET /internal/health` (`200 OK`, `X-Internal-Key`)**
+```json
+{
+  "ok": true,
+  "services": {
+    "tutor": true,
+    "codeReview": true,
+    "summary": true,
+    "questionGenerator": null
+  }
+}
+```
+*(Unconfigured upstreams report `null` and do not fail readiness; if zero upstreams are configured, `ok` is `false`.)*
