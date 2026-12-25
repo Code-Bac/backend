@@ -18,6 +18,10 @@ public class CommunityPostConfiguration : IEntityTypeConfiguration<CommunityPost
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
         e.ConfigureSoftDelete();
+        e.HasIndex(x => new { x.CreatedAt, x.Id })
+            .HasDatabaseName("IX_COMMUNITY_POSTS_created_at");
+        e.HasIndex(x => new { x.LessonId, x.CreatedAt, x.Id })
+            .HasDatabaseName("IX_COMMUNITY_POSTS_lesson_created");
         e.HasOne(x => x.User).WithMany()
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne(x => x.Lesson).WithMany()

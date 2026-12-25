@@ -32,7 +32,7 @@ public partial class AdminController
         if (!string.IsNullOrWhiteSpace(action))
         {
             var normalizedAction = action.Trim().ToUpperInvariant();
-            query = query.Where(a => a.Action.ToUpper() == normalizedAction);
+            query = query.Where(a => a.Action == normalizedAction);
         }
 
         if (userId.HasValue)

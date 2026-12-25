@@ -43,6 +43,10 @@ public class RateLimitTests : IClassFixture<TestWebApplicationFactory>
             doc.RootElement.GetProperty("code").GetString().Should().Be(ErrorCodes.RateLimitExceeded);
         }
 
+        // DB-only tutor history reads do not consume or get blocked by the LLM quota
+        var historyResp = await client.GetAsync("/api/v1/ai/tutor/history?page=1&pageSize=20");
+        historyResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
         // Existing code-run policy continues to enforce its threshold
         var codeClient = CreateClient(app, Guid.NewGuid(), "student");
         var codeStatuses = new List<HttpStatusCode>();

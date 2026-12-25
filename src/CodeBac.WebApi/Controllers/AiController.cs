@@ -14,7 +14,6 @@ namespace CodeBac.WebApi.Controllers;
 [ApiController]
 [Route("api/v1/ai")]
 [Authorize(Roles = "student")]
-[EnableRateLimiting("ai")]
 public class AiController : ControllerBase
 {
     private readonly CodeBacDbContext _db;
@@ -45,6 +44,7 @@ public class AiController : ControllerBase
     // chat history without any PII, supports optional step-by-step solver mode with solution-reveal
     // gating before an attempt, dispatches to codebac-ai, and persists the structured exchange.
     [HttpPost("tutor")]
+    [EnableRateLimiting("ai")]
     public async Task<ActionResult<TutorResponseDto>> AskTutor(
         [FromBody] TutorQueryRequest request, CancellationToken ct)
     {

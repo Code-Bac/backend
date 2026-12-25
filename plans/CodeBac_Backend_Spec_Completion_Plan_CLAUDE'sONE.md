@@ -1437,7 +1437,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### F5 · Performance
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Review indexes for all list and filter paths, measure read and transactional latency against the spec targets, and update the load profile.
 
@@ -1976,7 +1976,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **F2** — Rate limiting
 - [x] **F3** — Security hardening
 - [x] **F4** — Reliability
-- [ ] **F5** — Performance
+- [x] **F5** — Performance
 - [ ] **F6** — Observability
 - [ ] **G2** — Concurrency suite
 - [ ] **G3** — Coverage-gap closure

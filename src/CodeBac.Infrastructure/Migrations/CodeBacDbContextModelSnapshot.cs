@@ -17,7 +17,7 @@ namespace CodeBac.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "pg_trgm");
@@ -68,6 +68,9 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("StudentId", "CreatedAt")
                         .HasDatabaseName("IX_AI_INTERACTIONS_student_created");
+
+                    b.HasIndex("StudentId", "LessonId", "CreatedAt")
+                        .HasDatabaseName("IX_AI_INTERACTIONS_student_lesson_created");
 
                     b.ToTable("AI_INTERACTIONS", (string)null);
                 });
@@ -129,7 +132,14 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UserId");
+                    b.HasIndex("Action", "CreatedAt")
+                        .HasDatabaseName("IX_AUDIT_LOGS_action_created_at");
+
+                    b.HasIndex("CreatedAt", "Id")
+                        .HasDatabaseName("IX_AUDIT_LOGS_created_at");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("IX_AUDIT_LOGS_user_created_at");
 
                     b.ToTable("AUDIT_LOGS", (string)null);
                 });
@@ -266,9 +276,13 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("LessonId");
-
                     b.HasIndex("UserId");
+
+                    b.HasIndex("CreatedAt", "Id")
+                        .HasDatabaseName("IX_COMMUNITY_POSTS_created_at");
+
+                    b.HasIndex("LessonId", "CreatedAt", "Id")
+                        .HasDatabaseName("IX_COMMUNITY_POSTS_lesson_created");
 
                     b.ToTable("COMMUNITY_POSTS", (string)null);
                 });
@@ -407,6 +421,12 @@ namespace CodeBac.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AuthorId");
+
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("IX_CONTENT_REVISIONS_status_created_at");
+
+                    b.HasIndex("EntityType", "EntityId", "RevisionNumber")
+                        .HasDatabaseName("IX_CONTENT_REVISIONS_type_entity_rev");
 
                     b.ToTable("CONTENT_REVISIONS", (string)null);
                 });
@@ -814,6 +834,9 @@ namespace CodeBac.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("LessonId");
+
+                    b.HasIndex("StudentId", "CreatedAt")
+                        .HasDatabaseName("IX_LEARNING_RECOMMENDATIONS_student_created");
 
                     b.HasIndex("StudentId", "LessonId")
                         .IsUnique()
@@ -1223,6 +1246,12 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnName("student_id");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt", "StudentId")
+                        .HasDatabaseName("IX_POINTS_TRANSACTIONS_created_student");
+
+                    b.HasIndex("StudentId", "CreatedAt")
+                        .HasDatabaseName("IX_POINTS_TRANSACTIONS_student_created");
 
                     b.HasIndex("StudentId", "Reason")
                         .IsUnique()
@@ -1679,6 +1708,9 @@ namespace CodeBac.Infrastructure.Migrations
 
                     b.HasIndex("StudentId")
                         .IsUnique();
+
+                    b.HasIndex("LeaderboardOptIn", "TotalPoints")
+                        .HasDatabaseName("IX_STUDENT_PROFILES_leaderboard");
 
                     b.ToTable("STUDENT_PROFILES", (string)null);
                 });

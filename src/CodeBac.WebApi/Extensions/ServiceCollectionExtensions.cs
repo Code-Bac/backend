@@ -345,7 +345,7 @@ public static class ServiceCollectionExtensions
                     ct: ct));
             };
 
-            // AI endpoints (/api/v1/ai/* and /api/v1/admin/ai/*): role- and user-partitioned limits.
+            // LLM-backed AI endpoints (POST /api/v1/ai/tutor and POST /api/v1/admin/ai/generate-questions): role- and user-partitioned limits.
             options.AddPolicy("ai", context =>
             {
                 var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;

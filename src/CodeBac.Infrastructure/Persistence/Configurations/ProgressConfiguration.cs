@@ -44,5 +44,7 @@ public class LearningRecommendationConfiguration : IEntityTypeConfiguration<Lear
         e.HasIndex(x => new { x.StudentId, x.LessonId })
             .IsUnique()
             .HasDatabaseName("UX_LEARNING_RECOMMENDATIONS_student_lesson");
+        e.HasIndex(x => new { x.StudentId, x.CreatedAt })
+            .HasDatabaseName("IX_LEARNING_RECOMMENDATIONS_student_created");
     }
 }

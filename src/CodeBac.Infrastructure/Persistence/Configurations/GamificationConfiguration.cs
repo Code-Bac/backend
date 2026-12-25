@@ -51,6 +51,10 @@ public class PointsTransactionConfiguration : IEntityTypeConfiguration<PointsTra
         e.HasIndex(x => new { x.StudentId, x.Reason })
             .IsUnique()
             .HasDatabaseName("UX_POINTS_TRANSACTIONS_student_reason");
+        e.HasIndex(x => new { x.StudentId, x.CreatedAt })
+            .HasDatabaseName("IX_POINTS_TRANSACTIONS_student_created");
+        e.HasIndex(x => new { x.CreatedAt, x.StudentId })
+            .HasDatabaseName("IX_POINTS_TRANSACTIONS_created_student");
     }
 }
 

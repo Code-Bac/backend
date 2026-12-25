@@ -1,11 +1,12 @@
 # Load tests (k6)
 
-Two read-path scenarios from Execution Plan V2 §6.3:
+Three read + transactional scenarios from Execution Plan V2 §6.3 & F5:
 
 | Script | Endpoint mix | P95 target |
 |---|---|---|
 | `browse.js` | `GET /api/v1/subjects`, `GET /api/v1/subjects/{id}/units`, `GET /api/v1/glossary` | **< 150 ms** |
 | `dashboard.js` | `GET /api/v1/users/me/dashboard` | **< 400 ms** |
+| `student_flow.js` | `GET /api/v1/search`, `/progress/overview`, `/gamification/me`, `/gamification/points-history`, `/gamification/leaderboard` (`alltime` & `weekly`), `/recommendations`, `/quizzes`, `/ai/tutor/history`, `/community/posts`, `PUT /api/v1/users/profile` (plus optional `PATCH /api/v1/lessons/{id}/progress`) | **< 150 ms** reads / **< 400 ms** aggregates & writes |
 
 Targets are deliberately stricter than the generic `< 1 s` checklist item.
 
@@ -32,13 +33,17 @@ Notes:
 - Login is rate-limited to 10 requests/minute per IP (`auth-ip` policy).
 - The account must have a confirmed email (`RequireConfirmedEmail = true`).
 
-## 2. Pick a subject id (browse only)
+## 2. Pick a subject or lesson id (optional)
 
-`browse.js` can discover the first subject automatically, or you can pin one:
+`browse.js` discovers the first subject automatically, or you can pin one:
 
 ```bash
 curl -s "$BASE_URL/api/v1/subjects" -H "Authorization: Bearer $TOKEN" | jq -r '.[0].id'
 ```
+
+`student_flow.js` always exercises the transactional `PUT /api/v1/users/profile` write
+path without extra env vars; pass `-e LESSON_ID=<guid>` only when targeting an
+exercise-free lesson for manual `PATCH /api/v1/lessons/{id}/progress`.
 
 ## 3. Run
 
@@ -48,6 +53,9 @@ k6 run -e BASE_URL="$BASE_URL" -e TOKEN="$TOKEN" -e SUBJECT_ID="$SUBJECT_ID" tes
 
 # Dashboard mix
 k6 run -e BASE_URL="$BASE_URL" -e TOKEN="$TOKEN" tests/load/dashboard.js
+
+# Full Phase C student flow + transactional mix
+k6 run -e BASE_URL="$BASE_URL" -e TOKEN="$TOKEN" -e LESSON_ID="$LESSON_ID" tests/load/student_flow.js
 ```
 
 Install k6 if needed:

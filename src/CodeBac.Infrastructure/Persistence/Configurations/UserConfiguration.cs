@@ -46,6 +46,8 @@ public class StudentProfileConfiguration : IEntityTypeConfiguration<StudentProfi
             .HasDefaultValueSql("TRUE")
             .ValueGeneratedNever();
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
+        e.HasIndex(x => new { x.LeaderboardOptIn, x.TotalPoints })
+            .HasDatabaseName("IX_STUDENT_PROFILES_leaderboard");
     }
 }
 

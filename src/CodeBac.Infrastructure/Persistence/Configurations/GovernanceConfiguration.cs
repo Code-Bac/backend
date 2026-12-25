@@ -20,6 +20,10 @@ public class ContentRevisionConfiguration : IEntityTypeConfiguration<ContentRevi
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.Author).WithMany()
             .HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+        e.HasIndex(x => new { x.Status, x.CreatedAt })
+            .HasDatabaseName("IX_CONTENT_REVISIONS_status_created_at");
+        e.HasIndex(x => new { x.EntityType, x.EntityId, x.RevisionNumber })
+            .HasDatabaseName("IX_CONTENT_REVISIONS_type_entity_rev");
     }
 }
 
@@ -55,6 +59,12 @@ public class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
         e.Property(x => x.CreatedAt).HasColumnName("created_at");
         e.HasOne(x => x.User).WithMany()
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
+        e.HasIndex(x => new { x.CreatedAt, x.Id })
+            .HasDatabaseName("IX_AUDIT_LOGS_created_at");
+        e.HasIndex(x => new { x.Action, x.CreatedAt })
+            .HasDatabaseName("IX_AUDIT_LOGS_action_created_at");
+        e.HasIndex(x => new { x.UserId, x.CreatedAt })
+            .HasDatabaseName("IX_AUDIT_LOGS_user_created_at");
     }
 }
 

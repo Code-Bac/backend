@@ -204,6 +204,10 @@ public class AuditLogTests : IClassFixture<TestWebApplicationFactory>
         var filtered = await adminClient.GetFromJsonAsync<PagedResult<AuditLogDto>>(
             $"/api/v1/admin/audit-log?action=CONTENT_RESTORED&userId={adminId}", TestJson.Options);
         filtered!.Items.Should().ContainSingle(x => x.Action == "CONTENT_RESTORED");
+
+        var filteredLower = await adminClient.GetFromJsonAsync<PagedResult<AuditLogDto>>(
+            $"/api/v1/admin/audit-log?action=content_restored&userId={adminId}", TestJson.Options);
+        filteredLower!.Items.Should().ContainSingle(x => x.Action == "CONTENT_RESTORED");
     }
 
     [Fact]
