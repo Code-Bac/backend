@@ -1489,7 +1489,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### G3 · Coverage-gap closure
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Measure line and branch coverage on Domain and Application logic and add the missing unit tests: score policy, points calculator, streak transitions, weak-topic threshold, attempt limits, lesson gating, and badge thresholds.
 
@@ -1979,7 +1979,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **F5** — Performance
 - [x] **F6** — Observability
 - [x] **G2** — Concurrency suite
-- [ ] **G3** — Coverage-gap closure
+- [x] **G3** — Coverage-gap closure
 - [ ] **G4** — OpenAPI and traceability sync
 - [ ] **G5** — Load profile and evidence
 - [ ] **H2** — Textbook references support

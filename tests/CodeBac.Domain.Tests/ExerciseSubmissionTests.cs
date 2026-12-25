@@ -26,5 +26,20 @@ public class ExerciseSubmissionTests
 
         submission.ShouldRequestAiReview().Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData(ExerciseSubmission.AiFeedbackPending, "pending")]
+    [InlineData(ExerciseSubmission.AiFeedbackProcessing, "pending")]
+    [InlineData(ExerciseSubmission.AiFeedbackUnavailable, "unavailable")]
+    [InlineData(null, "unavailable")]
+    [InlineData("", "unavailable")]
+    [InlineData("   ", "unavailable")]
+    [InlineData("Great loop decomposition!", "available")]
+    public void GetReviewState_MapsFeedbackValuesAccurately(string? feedback, string expected)
+    {
+        var submission = new ExerciseSubmission { AiFeedback = feedback };
+        submission.GetReviewState().Should().Be(expected);
+        ExerciseSubmission.GetReviewState(feedback).Should().Be(expected);
+    }
 }
 

@@ -411,6 +411,15 @@ public class Phase1SecurityAndAuthTests : IClassFixture<CustomWebApplicationFact
         streak1.Should().NotBeNull();
         streak1!.CurrentStreak.Should().Be(1);
 
+        // Same-day login (no-op branch: must not increment or reset streak)
+        _factory.TimeProvider.SetUtcNow(day1.AddHours(3));
+        var sameDayLogin = await _client.PostAsJsonAsync("/api/v1/auth/login", new { email = studentEmail, password = "SecurePassword123!" });
+        sameDayLogin.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var streakSameDay = await db.Streaks.AsNoTracking().FirstOrDefaultAsync(s => s.StudentId == appUser!.Id);
+        streakSameDay!.CurrentStreak.Should().Be(1);
+        streakSameDay.LongestStreak.Should().Be(1);
+
         // Day 2 Login (Consecutive Cairo day)
         var day2 = day1.AddDays(1);
         _factory.TimeProvider.SetUtcNow(day2);

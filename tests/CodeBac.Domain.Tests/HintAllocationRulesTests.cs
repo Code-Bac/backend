@@ -18,5 +18,17 @@ public class HintAllocationRulesTests
     {
         HintAllocationRules.GetNextHintNumber([2]).Should().Be(1);
     }
+
+    [Fact]
+    public void GetNextHintNumber_ReturnsNullWhenCountExceedsCap()
+    {
+        HintAllocationRules.GetNextHintNumber([1, 2, 3]).Should().BeNull();
+    }
+
+    [Fact]
+    public void GetNextHintNumber_IgnoresUnexpectedHintNumberForSlotOne()
+    {
+        HintAllocationRules.GetNextHintNumber([99]).Should().Be(1);
+    }
 }
 

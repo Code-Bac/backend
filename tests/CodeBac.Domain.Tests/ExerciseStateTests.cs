@@ -69,5 +69,25 @@ public class ExerciseStateTests
 
         Exercise.DeriveState(submissions).Should().Be(ExerciseState.NotStarted);
     }
+
+    [Theory]
+    [InlineData(0, false, ExerciseState.NotStarted, false)]
+    [InlineData(1, false, ExerciseState.InProgress, false)]
+    [InlineData(4, false, ExerciseState.InProgress, false)]
+    [InlineData(5, false, ExerciseState.Attempted, true)]
+    [InlineData(6, false, ExerciseState.Attempted, true)]
+    [InlineData(1, true, ExerciseState.Solved, true)]
+    [InlineData(5, true, ExerciseState.Solved, true)]
+    public void DeriveState_AttemptLimitBoundaries(
+        int consumedAttempts,
+        bool hasCorrect,
+        ExerciseState expectedState,
+        bool expectedUnlocked)
+    {
+        Exercise.MaxAttempts.Should().Be(5);
+        var state = Exercise.DeriveState(consumedAttempts, hasCorrect);
+        state.Should().Be(expectedState);
+        Exercise.IsSolutionUnlocked(state).Should().Be(expectedUnlocked);
+    }
 }
 

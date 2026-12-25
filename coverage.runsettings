@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<RunSettings>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Format>cobertura</Format>
+          <Include>[CodeBac.Domain]*,[CodeBac.Application]*</Include>
+          <Exclude>[CodeBac.Application]CodeBac.Application.DTOs.*,[CodeBac.Application]CodeBac.Application.Interfaces.*,[CodeBac.Application]CodeBac.Application.Common.ErrorCodes,[CodeBac.Application]System.Text.RegularExpressions.Generated.*,[CodeBac.Domain]CodeBac.Domain.Enums.*</Exclude>
+          <ExcludeByAttribute>CompilerGeneratedAttribute,GeneratedCodeAttribute</ExcludeByAttribute>
+          <SingleHit>false</SingleHit>
+          <UseSourceLink>false</UseSourceLink>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>
+
