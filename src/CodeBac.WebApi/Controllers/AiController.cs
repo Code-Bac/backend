@@ -55,6 +55,7 @@ public class AiController : ControllerBase
 
         var language = NormalizeLanguage(request.Language);
         var mode = NormalizeMode(request.Mode);
+        var selectedText = NormalizeSelectedText(request.SelectedText);
 
         var studentId = _currentUser.UserId;
         if (studentId == Guid.Empty)
@@ -63,6 +64,7 @@ public class AiController : ControllerBase
         }
 
         Guid? effectiveLessonId = request.LessonId;
+        string? lessonName = null;
         var allowFullSolution = false;
         var protectedSolutions = new List<string>();
 
@@ -73,7 +75,14 @@ public class AiController : ControllerBase
                 .AsNoTracking()
                 .WhereActive()
                 .Where(e => e.Id == exerciseId)
-                .Select(e => new { e.Id, e.LessonId, e.SolutionCode })
+                .Select(e => new
+                {
+                    e.Id,
+                    e.LessonId,
+                    e.SolutionCode,
+                    e.Lesson.AiLessonKey,
+                    e.Lesson.TitleAr
+                })
                 .FirstOrDefaultAsync(ct);
 
             if (exercise is null)
@@ -92,6 +101,7 @@ public class AiController : ControllerBase
             }
 
             effectiveLessonId = exercise.LessonId;
+            lessonName = ResolveLessonName(exercise.AiLessonKey, exercise.TitleAr);
 
             if (mode == TutorModes.Solver)
             {
@@ -111,15 +121,19 @@ public class AiController : ControllerBase
         else if (effectiveLessonId.HasValue)
         {
             var lessonId = effectiveLessonId.Value;
-            var lessonExists = await _db.Lessons
+            var lesson = await _db.Lessons
                 .AsNoTracking()
                 .WhereActive()
-                .AnyAsync(l => l.Id == lessonId, ct);
+                .Where(l => l.Id == lessonId)
+                .Select(l => new { l.AiLessonKey, l.TitleAr })
+                .FirstOrDefaultAsync(ct);
 
-            if (!lessonExists)
+            if (lesson is null)
             {
                 throw new NotFoundException("Lesson", lessonId);
             }
+
+            lessonName = ResolveLessonName(lesson.AiLessonKey, lesson.TitleAr);
 
             if (mode == TutorModes.Solver)
             {
@@ -173,7 +187,9 @@ public class AiController : ControllerBase
                 LessonId: effectiveLessonId,
                 Language: language,
                 Mode: mode,
-                AllowFullSolution: allowFullSolution),
+                AllowFullSolution: allowFullSolution,
+                LessonName: lessonName,
+                SelectedText: selectedText),
             ct);
 
         var finalAnswer = mode == TutorModes.Solver && !allowFullSolution
@@ -367,6 +383,30 @@ public class AiController : ControllerBase
         }
 
         return false;
+    }
+
+    private static string ResolveLessonName(string? aiLessonKey, string titleAr) =>
+        !string.IsNullOrWhiteSpace(aiLessonKey) ? aiLessonKey.Trim() : titleAr;
+
+    private static string? NormalizeSelectedText(string? selectedText)
+    {
+        if (string.IsNullOrWhiteSpace(selectedText))
+        {
+            return null;
+        }
+
+        var trimmed = selectedText.Trim();
+        if (trimmed.Length > 1000)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["selectedText"] = ["Selected text must not exceed 1000 characters."]
+                });
+        }
+
+        return trimmed;
     }
 
     private static string NormalizeCode(string text) =>

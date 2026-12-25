@@ -14,11 +14,21 @@ public class AiServiceOptions
     /// </summary>
     public string? InternalKey { get; set; }
 
-    [Range(1, 120)]
-    public int TimeoutSeconds { get; set; } = 10;
+    [Range(1, 300)]
+    public int TimeoutSeconds { get; set; } = 65;
+
+    /// <summary>
+    /// Optional timeout override for question generation calls (Colab/GPU can take 10–30s per question).
+    /// Falls back to <see cref="TimeoutSeconds"/> when unset.
+    /// </summary>
+    [Range(1, 300)]
+    public int? QuestionGenerationTimeoutSeconds { get; set; }
+
+    public int EffectiveQuestionGenerationTimeoutSeconds =>
+        QuestionGenerationTimeoutSeconds ?? TimeoutSeconds;
 
     [Range(0, 3)]
-    public int MaxRetryAttempts { get; set; } = 1;
+    public int MaxRetryAttempts { get; set; } = 0;
 
     [Range(10, 5000)]
     public int RetryDelayMs { get; set; } = 200;

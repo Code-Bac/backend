@@ -36,6 +36,7 @@ public class LessonDescriptorTests : IClassFixture<TestWebApplicationFactory>
             titleEn = "Variables Intro",
             content = "Variables store values in memory.",
             textbookReference = "Ch. 1 p. 10",
+            aiLessonKey = "تقنيات المعلومات للسلامة [1]: التشفير",
             estimatedDuration = 15
         });
 
@@ -48,6 +49,7 @@ public class LessonDescriptorTests : IClassFixture<TestWebApplicationFactory>
         created1.TitleEn.Should().Be("Variables Intro");
         created1.Content.Should().Be("Variables store values in memory.");
         created1.TextbookReference.Should().Be("Ch. 1 p. 10");
+        created1.AiLessonKey.Should().Be("تقنيات المعلومات للسلامة [1]: التشفير");
         created1.EstimatedDuration.Should().Be(15);
         created1.OrderIndex.Should().Be(1);
 
@@ -129,6 +131,7 @@ public class LessonDescriptorTests : IClassFixture<TestWebApplicationFactory>
             titleEn = "Old Title",
             content = "Initial content",
             textbookReference = "Ch. 1",
+            aiLessonKey = "درس الكتاب الأول",
             estimatedDuration = 10,
             orderIndex = 3
         }), now);
@@ -139,6 +142,7 @@ public class LessonDescriptorTests : IClassFixture<TestWebApplicationFactory>
         {
             titleEn = "Updated Title",
             textbookReference = (string?)null,
+            aiLessonKey = "   ",
             estimatedDuration = 25
         }), updateNow);
         await db.SaveChangesAsync();
@@ -149,6 +153,7 @@ public class LessonDescriptorTests : IClassFixture<TestWebApplicationFactory>
         updated.TitleEn.Should().Be("Updated Title");
         updated.Content.Should().Be("Initial content"); // preserved
         updated.TextbookReference.Should().BeNull(); // explicitly cleared
+        updated.AiLessonKey.Should().BeNull(); // whitespace coerced to null
         updated.EstimatedDuration.Should().Be(25);
         updated.OrderIndex.Should().Be(3); // preserved
 

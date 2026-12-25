@@ -10528,6 +10528,10 @@
             "type": "string",
             "format": "uuid",
             "nullable": true
+          },
+          "selectedText": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

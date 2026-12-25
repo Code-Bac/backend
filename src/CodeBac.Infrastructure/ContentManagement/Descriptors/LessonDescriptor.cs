@@ -18,6 +18,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
         "titleEn",
         "content",
         "textbookReference",
+        "aiLessonKey",
         "estimatedDuration",
         "orderIndex"
     };
@@ -54,6 +55,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
 
         SnapshotValidator.GetOptionalString(fields, "content", allowWhitespace: true);
         SnapshotValidator.GetOptionalString(fields, "textbookReference", maxLength: 200, allowWhitespace: true);
+        SnapshotValidator.GetOptionalString(fields, "aiLessonKey", maxLength: 200, allowWhitespace: true);
         SnapshotValidator.GetOptionalInt(fields, "estimatedDuration", min: 1);
         if (fields.ContainsKey("orderIndex"))
         {
@@ -88,6 +90,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
             TitleEn = SnapshotValidator.RequireString(fields, "titleEn"),
             Content = SnapshotValidator.GetOptionalString(fields, "content", allowWhitespace: true),
             TextbookReference = SnapshotValidator.GetOptionalString(fields, "textbookReference", maxLength: 200, allowWhitespace: true),
+            AiLessonKey = NormalizeOptionalKey(SnapshotValidator.GetOptionalString(fields, "aiLessonKey", maxLength: 200, allowWhitespace: true)),
             EstimatedDuration = SnapshotValidator.GetOptionalInt(fields, "estimatedDuration", min: 1),
             OrderIndex = nextOrder,
             UpdatedAt = now,
@@ -140,6 +143,11 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
         if (fields.ContainsKey("textbookReference"))
         {
             lesson.TextbookReference = SnapshotValidator.GetOptionalString(fields, "textbookReference", maxLength: 200, allowWhitespace: true);
+        }
+
+        if (fields.ContainsKey("aiLessonKey"))
+        {
+            lesson.AiLessonKey = NormalizeOptionalKey(SnapshotValidator.GetOptionalString(fields, "aiLessonKey", maxLength: 200, allowWhitespace: true));
         }
 
         if (fields.ContainsKey("estimatedDuration"))
@@ -196,6 +204,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
                 l.TitleEn,
                 l.Content,
                 l.TextbookReference,
+                l.AiLessonKey,
                 l.EstimatedDuration,
                 l.OrderIndex
             })
@@ -203,4 +212,7 @@ public sealed class LessonDescriptor : IContentTypeDescriptor
 
         return item is null ? null : SoftDeletableDescriptorHelper.SerializeSnapshot(item);
     }
+
+    private static string? NormalizeOptionalKey(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

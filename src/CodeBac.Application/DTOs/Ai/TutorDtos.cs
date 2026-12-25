@@ -20,7 +20,8 @@ public record TutorQueryRequest(
     Guid? LessonId = null,
     string? Language = null,
     string? Mode = null,
-    Guid? ExerciseId = null);
+    Guid? ExerciseId = null,
+    string? SelectedText = null);
 
 /// <summary>
 /// Response of <c>POST /api/v1/ai/tutor</c> and <see cref="Interfaces.IAiService.AskTutorAsync"/>.

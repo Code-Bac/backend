@@ -180,7 +180,9 @@ public static class ServiceCollectionExtensions
                 opts.MaxRetryAttempts,
                 opts.RetryDelayMs,
                 opts.CircuitBreakerMinimumThroughput,
-                opts.CircuitBreakerBreakDurationSeconds);
+                opts.CircuitBreakerBreakDurationSeconds,
+                maxPerRequestTimeoutSeconds: Math.Max(opts.TimeoutSeconds, opts.EffectiveQuestionGenerationTimeoutSeconds),
+                skipRetryOnNonTransientAi503: true);
         });
 
         return services;
@@ -192,13 +194,16 @@ public static class ServiceCollectionExtensions
         int maxRetryAttempts,
         int retryDelayMs,
         int minimumThroughput,
-        int breakDurationSeconds)
+        int breakDurationSeconds,
+        int? maxPerRequestTimeoutSeconds = null,
+        bool skipRetryOnNonTransientAi503 = false)
     {
-        var attemptTimeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 120));
+        var defaultAttemptTimeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 1, 300));
+        var maxAttemptTimeout = TimeSpan.FromSeconds(Math.Clamp(maxPerRequestTimeoutSeconds ?? timeoutSeconds, 1, 300));
         var retries = Math.Clamp(maxRetryAttempts, 0, 3);
         var retryDelay = TimeSpan.FromMilliseconds(Math.Clamp(retryDelayMs, 10, 5000));
         var totalTimeout = TimeSpan.FromMilliseconds(
-            (attemptTimeout.TotalMilliseconds * (retries + 1)) +
+            (maxAttemptTimeout.TotalMilliseconds * (retries + 1)) +
             (retryDelay.TotalMilliseconds * retries) +
             1000);
 
@@ -212,7 +217,22 @@ public static class ServiceCollectionExtensions
                 Delay = retryDelay,
                 BackoffType = DelayBackoffType.Constant,
                 UseJitter = false,
-                ShouldHandle = args => ValueTask.FromResult(IsTransientFailure(args.Outcome))
+                ShouldHandle = async args =>
+                {
+                    if (!IsTransientFailure(args.Outcome))
+                    {
+                        return false;
+                    }
+
+                    if (skipRetryOnNonTransientAi503 &&
+                        args.Outcome.Result is { StatusCode: HttpStatusCode.ServiceUnavailable } response)
+                    {
+                        var code = await AiErrorParser.TryExtractDetailCodeAsync(response, args.Context.CancellationToken);
+                        return !AiErrorParser.IsNonRetryableCode(code);
+                    }
+
+                    return true;
+                }
             });
         }
 
@@ -220,12 +240,22 @@ public static class ServiceCollectionExtensions
         {
             FailureRatio = 0.5,
             MinimumThroughput = Math.Clamp(minimumThroughput, 2, 50),
-            SamplingDuration = TimeSpan.FromSeconds(Math.Max(30, attemptTimeout.TotalSeconds * 2)),
+            SamplingDuration = TimeSpan.FromSeconds(Math.Max(30, defaultAttemptTimeout.TotalSeconds * 2)),
             BreakDuration = TimeSpan.FromSeconds(Math.Clamp(breakDurationSeconds, 1, 300)),
             ShouldHandle = args => ValueTask.FromResult(IsTransientFailure(args.Outcome))
         });
 
-        pipeline.AddTimeout(attemptTimeout);
+        pipeline.AddTimeout(new TimeoutStrategyOptions
+        {
+            TimeoutGenerator = args =>
+            {
+                if (args.Context.Properties.TryGetValue(AiErrorParser.RequestTimeoutKey, out var customTimeout))
+                {
+                    return ValueTask.FromResult(customTimeout);
+                }
+                return ValueTask.FromResult(defaultAttemptTimeout);
+            }
+        });
     }
 
     private static bool IsTransientFailure(Outcome<HttpResponseMessage> outcome)

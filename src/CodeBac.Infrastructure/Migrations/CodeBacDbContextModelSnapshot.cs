@@ -900,6 +900,11 @@ namespace CodeBac.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("lesson_id");
 
+                    b.Property<string>("AiLessonKey")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("ai_lesson_key");
+
                     b.Property<string>("Content")
                         .HasColumnType("text")
                         .HasColumnName("content");

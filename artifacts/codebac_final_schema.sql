@@ -2283,3 +2283,21 @@ BEGIN
 END $EF$;
 COMMIT;
 
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261225171717_AddLessonAiKey') THEN
+    ALTER TABLE "LESSONS" ADD ai_lesson_key character varying(200);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261225171717_AddLessonAiKey') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261225171717_AddLessonAiKey', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+

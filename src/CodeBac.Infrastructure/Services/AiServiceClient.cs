@@ -4,8 +4,10 @@ using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
 using CodeBac.Application.Options;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Polly;
 using Polly.CircuitBreaker;
 using Polly.Timeout;
 
@@ -162,7 +164,8 @@ public class AiServiceClient : IAiService
             () => CreatePostRequest("/internal/generate-questions", request),
             "AI question generation",
             ErrorCodes.AiUnavailable,
-            ct);
+            ct,
+            timeoutSecondsOverride: _options.CurrentValue.EffectiveQuestionGenerationTimeoutSeconds);
 
         if (payload?.Questions is null || payload.Questions.Count == 0)
         {
@@ -254,18 +257,31 @@ public class AiServiceClient : IAiService
         Func<HttpRequestMessage> buildRequest,
         string operationName,
         string errorCode,
-        CancellationToken ct)
+        CancellationToken ct,
+        int? timeoutSecondsOverride = null)
     {
-        var timeoutSeconds = Math.Clamp(_options.CurrentValue.TimeoutSeconds, 1, 120);
+        var timeoutSeconds = Math.Clamp(timeoutSecondsOverride ?? _options.CurrentValue.TimeoutSeconds, 1, 300);
+        var resilienceContext = ResilienceContextPool.Shared.Get(ct);
+        resilienceContext.Properties.Set(AiErrorParser.RequestTimeoutKey, TimeSpan.FromSeconds(timeoutSeconds));
 
         try
         {
             using var msg = buildRequest();
+            msg.SetResilienceContext(resilienceContext);
             using var response = await _http.SendAsync(msg, ct);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("{Operation} returned status {StatusCode}.", operationName, response.StatusCode);
-                throw new ServiceUnavailableException($"{operationName} failed.", errorCode);
+                var aiReason = await AiErrorParser.TryExtractDetailCodeAsync(response, ct);
+                _logger.LogWarning(
+                    "{Operation} returned status {StatusCode} (aiReason={AiReason}).",
+                    operationName,
+                    response.StatusCode,
+                    aiReason ?? "none");
+
+                var details = aiReason is not null
+                    ? new Dictionary<string, object?> { ["aiReason"] = aiReason }
+                    : null;
+                throw new ServiceUnavailableException($"{operationName} failed.", errorCode, details);
             }
 
             return await response.Content.ReadFromJsonAsync<TPayload>(
@@ -278,22 +294,39 @@ public class AiServiceClient : IAiService
         catch (BrokenCircuitException ex)
         {
             _logger.LogWarning(ex, "{Operation} circuit breaker is open.", operationName);
-            throw new ServiceUnavailableException($"{operationName} temporarily unavailable.", errorCode);
+            throw new ServiceUnavailableException(
+                $"{operationName} temporarily unavailable.",
+                errorCode,
+                new Dictionary<string, object?> { ["aiReason"] = "circuit_open" });
         }
         catch (TimeoutRejectedException ex)
         {
             _logger.LogWarning(ex, "{Operation} timed out after {TimeoutSeconds}s.", operationName, timeoutSeconds);
-            throw new ServiceUnavailableException($"{operationName} timed out.", errorCode);
+            throw new ServiceUnavailableException(
+                $"{operationName} timed out.",
+                errorCode,
+                new Dictionary<string, object?> { ["aiReason"] = "timeout" });
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             _logger.LogWarning("{Operation} timed out after {TimeoutSeconds}s.", operationName, timeoutSeconds);
-            throw new ServiceUnavailableException($"{operationName} timed out.", errorCode);
+            throw new ServiceUnavailableException(
+                $"{operationName} timed out.",
+                errorCode,
+                new Dictionary<string, object?> { ["aiReason"] = "timeout" });
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
+            var reason = ex is HttpRequestException ? "connection" : "other";
             _logger.LogError(ex, "{Operation} failed to communicate with AI service.", operationName);
-            throw new ServiceUnavailableException($"{operationName} unreachable.", errorCode);
+            throw new ServiceUnavailableException(
+                $"{operationName} unreachable.",
+                errorCode,
+                new Dictionary<string, object?> { ["aiReason"] = reason });
+        }
+        finally
+        {
+            ResilienceContextPool.Shared.Return(resilienceContext);
         }
     }
 

@@ -50,6 +50,7 @@ public class LessonConfiguration : IEntityTypeConfiguration<Lesson>
         e.Property(x => x.TitleEn).HasColumnName("title_en").IsRequired();
         e.Property(x => x.Content).HasColumnName("content");
         e.Property(x => x.TextbookReference).HasColumnName("textbook_reference").HasMaxLength(200);
+        e.Property(x => x.AiLessonKey).HasColumnName("ai_lesson_key").HasMaxLength(200);
         e.Property(x => x.EstimatedDuration).HasColumnName("estimated_duration");
         e.Property(x => x.OrderIndex).HasColumnName("order_index");
         e.Property(x => x.CreatedAt).HasColumnName("created_at");

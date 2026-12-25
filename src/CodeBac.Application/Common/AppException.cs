@@ -72,6 +72,9 @@ public class UnprocessableEntityException : AppException
 
 public class ServiceUnavailableException : AppException
 {
-    public ServiceUnavailableException(string message = "Service temporarily unavailable.", string errorCode = ErrorCodes.ServiceUnavailable)
-        : base(message, errorCode, 503) { }
+    public ServiceUnavailableException(
+        string message = "Service temporarily unavailable.",
+        string errorCode = ErrorCodes.ServiceUnavailable,
+        IReadOnlyDictionary<string, object?>? details = null)
+        : base(message, errorCode, 503, details) { }
 }

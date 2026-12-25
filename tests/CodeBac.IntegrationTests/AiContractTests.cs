@@ -15,6 +15,7 @@ using CodeBac.Infrastructure.Persistence;
 using CodeBac.IntegrationTests.Fakes;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
@@ -314,6 +315,263 @@ public class AiContractTests : IClassFixture<TestWebApplicationFactory>, IClassF
         var tutor = await tutorResp.Content.ReadFromJsonAsync<TutorResponseDto>(TestJson.Options);
         tutor!.Answer.Should().NotBeNullOrWhiteSpace();
         tutor.Sources.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Tutor_ForwardsLessonNameAndSelectedText_AndValidatesLength()
+    {
+        var fakeHandler = new FakeAiHandler();
+        await using var app = CreateFactoryWithFakeAi(fakeHandler);
+
+        Guid studentId;
+        Guid lessonId;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            var now = DateTime.UtcNow;
+            studentId = Guid.NewGuid();
+            db.Users.Add(new User
+            {
+                Id = studentId,
+                Email = $"ai2_{studentId:N}@codebac.test",
+                FullName = "AI2 Student",
+                Role = UserRole.Student,
+                IsActive = true,
+                EmailVerified = true,
+                CreatedAt = now
+            });
+            var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "مادة AI2", TitleEn = $"AI2 Sub {Guid.NewGuid():N}", CreatedAt = now };
+            var unit = new Unit { Id = Guid.NewGuid(), SubjectId = subject.Id, TitleAr = "وحدة AI2", TitleEn = "AI2 Unit", OrderIndex = 1, CreatedAt = now };
+            var lesson = new Lesson
+            {
+                Id = Guid.NewGuid(),
+                UnitId = unit.Id,
+                TitleAr = "عنوان داخلي",
+                TitleEn = "Internal Title",
+                AiLessonKey = "تقنيات المعلومات للسلامة [1]: التشفير",
+                OrderIndex = 1,
+                CreatedAt = now
+            };
+            db.Subjects.Add(subject);
+            db.Units.Add(unit);
+            db.Lessons.Add(lesson);
+            await db.SaveChangesAsync();
+            lessonId = lesson.Id;
+        }
+
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName);
+        client.DefaultRequestHeaders.Add("X-Test-User-Id", studentId.ToString());
+        client.DefaultRequestHeaders.Add("X-Test-Role", "student");
+
+        var okResp = await client.PostAsJsonAsync("/api/v1/ai/tutor", new
+        {
+            query = "اشرح لي هذه الجملة",
+            lessonId,
+            selectedText = "التشفير يمنع اعتراض المعلومات",
+            language = "ar"
+        });
+        okResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var captured = fakeHandler.CapturedRequests.Last(r => r.Path == "/tutor/ask");
+        using (var doc = JsonDocument.Parse(captured.Body!))
+        {
+            doc.RootElement.GetProperty("lessonName").GetString().Should().Be("تقنيات المعلومات للسلامة [1]: التشفير");
+            doc.RootElement.GetProperty("selectedText").GetString().Should().Be("التشفير يمنع اعتراض المعلومات");
+        }
+
+        var tooLongResp = await client.PostAsJsonAsync("/api/v1/ai/tutor", new
+        {
+            query = "اشرح",
+            lessonId,
+            selectedText = new string('أ', 1001),
+            language = "ar"
+        });
+        tooLongResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        // Fallback to TitleAr when AiLessonKey is null/whitespace, and ExerciseId path
+        Guid fallbackLessonId;
+        Guid exerciseId;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            var now = DateTime.UtcNow;
+            var existingLesson = await db.Lessons.FirstAsync(l => l.Id == lessonId);
+            var fallbackLesson = new Lesson
+            {
+                Id = Guid.NewGuid(),
+                UnitId = existingLesson.UnitId,
+                TitleAr = "عنوان الدرس العربي الاحتياطي",
+                TitleEn = "Fallback Title",
+                AiLessonKey = "   ",
+                OrderIndex = 2,
+                CreatedAt = now
+            };
+            var exercise = new Exercise
+            {
+                Id = Guid.NewGuid(),
+                LessonId = lessonId,
+                Title = "AI2 Ex",
+                Description = "Print 1",
+                SolutionCode = "print(1)",
+                OrderIndex = 1,
+                CreatedAt = now
+            };
+            db.Lessons.Add(fallbackLesson);
+            db.Exercises.Add(exercise);
+            await db.SaveChangesAsync();
+            fallbackLessonId = fallbackLesson.Id;
+            exerciseId = exercise.Id;
+        }
+
+        var fallbackResp = await client.PostAsJsonAsync("/api/v1/ai/tutor", new
+        {
+            query = "سؤال احتياطي",
+            lessonId = fallbackLessonId,
+            language = "ar"
+        });
+        fallbackResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var fallbackCaptured = fakeHandler.CapturedRequests.Last(r => r.Path == "/tutor/ask");
+        using (var doc = JsonDocument.Parse(fallbackCaptured.Body!))
+        {
+            doc.RootElement.GetProperty("lessonName").GetString().Should().Be("عنوان الدرس العربي الاحتياطي");
+        }
+
+        var exResp = await client.PostAsJsonAsync("/api/v1/ai/tutor", new
+        {
+            query = "سؤال عن التمرين",
+            exerciseId,
+            language = "ar"
+        });
+        exResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var exCaptured = fakeHandler.CapturedRequests.Last(r => r.Path == "/tutor/ask");
+        using (var doc = JsonDocument.Parse(exCaptured.Body!))
+        {
+            doc.RootElement.GetProperty("lessonName").GetString().Should().Be("تقنيات المعلومات للسلامة [1]: التشفير");
+        }
+    }
+
+    [Theory]
+    [InlineData("rate_limit", 1)]
+    [InlineData("auth", 1)]
+    [InlineData("not_configured", 1)]
+    [InlineData("other", 3)]
+    public async Task Tutor_PropagatesUpstream503AiReason_RespectsRetryPolicy(string reasonCode, int expectedCalls)
+    {
+        var callCount = 0;
+        var handler = new DelegateAiHandler(_ =>
+        {
+            Interlocked.Increment(ref callCount);
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            {
+                Content = JsonContent.Create(new
+                {
+                    detail = new { code = reasonCode, message = "Upstream error." }
+                })
+            };
+        });
+
+        await using var app = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["AiService:BaseUrl"] = "https://ai.fake.local",
+                    ["AiService:InternalKey"] = "test-internal-key",
+                    ["AiService:TimeoutSeconds"] = "5",
+                    ["AiService:MaxRetryAttempts"] = "2",
+                    ["AiService:RetryDelayMs"] = "10",
+                    ["AiService:CircuitBreakerMinimumThroughput"] = "20"
+                });
+            });
+
+            builder.ConfigureServices(services =>
+            {
+                services.Configure<HttpClientFactoryOptions>(nameof(IAiService), opts =>
+                {
+                    opts.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = handler);
+                });
+            });
+        });
+
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(TestAuthHandler.SchemeName);
+        client.DefaultRequestHeaders.Add("X-Test-User-Id", Guid.NewGuid().ToString());
+        client.DefaultRequestHeaders.Add("X-Test-Role", "student");
+
+        var resp = await client.PostAsJsonAsync("/api/v1/ai/tutor", new { query = "Help", language = "en" });
+        resp.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("code").GetString().Should().Be(ErrorCodes.AiUnavailable);
+        doc.RootElement.GetProperty("aiReason").GetString().Should().Be(reasonCode);
+        callCount.Should().Be(expectedCalls);
+    }
+
+    [Fact]
+    public async Task GenerateQuestions_UsesLongerQuestionGenerationTimeout_InsidePolly()
+    {
+        var slowHandler = new AsyncDelegateAiHandler(async (_, ct) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(1500), ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    questions = new[]
+                    {
+                        new
+                        {
+                            questionText = "What is Python?",
+                            difficulty = "Easy",
+                            options = new[] { "A language", "A car" },
+                            correctIndex = 0,
+                            explanation = "Python is a programming language."
+                        }
+                    }
+                })
+            };
+        });
+
+        await using var app = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["AiService:BaseUrl"] = "https://ai.fake.local",
+                    ["AiService:InternalKey"] = "test-internal-key",
+                    ["AiService:TimeoutSeconds"] = "1",
+                    ["AiService:QuestionGenerationTimeoutSeconds"] = "5",
+                    ["AiService:MaxRetryAttempts"] = "0"
+                });
+            });
+
+            builder.ConfigureServices(services =>
+            {
+                services.Configure<HttpClientFactoryOptions>(nameof(IAiService), opts =>
+                {
+                    opts.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = slowHandler);
+                });
+            });
+        });
+
+        using var scope = app.Services.CreateScope();
+        var ai = scope.ServiceProvider.GetRequiredService<IAiService>();
+        var result = await ai.GenerateQuestionsAsync(new GenerateQuestionsRequestDto(Guid.NewGuid(), 1, "Easy"));
+        result.Should().ContainSingle();
+    }
+
+    private sealed class DelegateAiHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(responder(request));
+    }
+
+    private sealed class AsyncDelegateAiHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => responder(request, cancellationToken);
     }
 
     private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> CreateFactoryWithFakeAi(

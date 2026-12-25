@@ -10,7 +10,9 @@ public record TutorRequestDto(
     Guid? LessonId = null,
     string Language = "ar",
     string Mode = TutorModes.Tutor,
-    bool AllowFullSolution = false);
+    bool AllowFullSolution = false,
+    string? LessonName = null,
+    string? SelectedText = null);
 
 /// <summary>Grounding source returned by the RAG Tutor.</summary>
 public record TutorSourceDto(string SourceType, string SourceId, string Title);
