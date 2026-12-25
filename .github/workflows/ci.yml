@@ -101,10 +101,12 @@ jobs:
             --connection "${{ env.PG_CONNECTION }}" \
             --no-build --configuration Release
 
-      - name: Run domain unit tests
+      - name: Run domain unit tests with coverage
         run: |
           dotnet test tests/CodeBac.Domain.Tests/CodeBac.Domain.Tests.csproj \
             --no-build -c Release \
+            --settings coverage.runsettings \
+            --collect:"XPlat Code Coverage" \
             --results-directory TestResults \
             --logger "trx;LogFileName=domain-tests.trx"
 
@@ -162,7 +164,7 @@ jobs:
 
           diff -u artifacts/openapi.json artifacts-out/openapi.generated.json
 
-      - name: Upload test and OpenAPI artifacts
+      - name: Upload test, coverage, OpenAPI, and load artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -170,4 +172,7 @@ jobs:
           if-no-files-found: ignore
           path: |
             TestResults/*.trx
+            TestResults/**/coverage.cobertura.xml
             artifacts-out/openapi.generated.json
+            tests/load/RESULTS.md
+            tests/load/*.js

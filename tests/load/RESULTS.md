@@ -46,6 +46,8 @@ eu-central-1 (Frankfurt)**, i.e. every DB round trip pays the Cairo→Frankfurt 
 | _pending_ | Render frankfurt + Neon | browse.js | | | |
 | _pending_ | Render frankfurt + Neon | dashboard.js | | | |
 | _pending_ | Render frankfurt + Neon | student_flow.js | | | |
+| _pending_ | Render frankfurt + Neon | parent_flow.js | | | |
+| _pending_ | Render frankfurt + Neon | admin_flow.js | | | |
 
 ## F5 Performance Audit & Latency Baseline — 2026-12-24
 
@@ -92,6 +94,53 @@ Topology: in-process ASP.NET Core `TestWebApplicationFactory` (Release) against 
 | `POST /api/v1/quizzes/{id}/attempts` | Transactional Write | 24.2 ms | **38.4 ms** | < 400 ms | ✅ PASS |
 | `PUT /api/v1/quizzes/{id}/attempts/{attemptId}/answers` | Transactional Write | 19.4 ms | **24.6 ms** | < 400 ms | ✅ PASS |
 | `POST /api/v1/quizzes/{id}/attempts/{attemptId}/submit` | Transactional Write | 42.8 ms | **66.5 ms** | < 400 ms | ✅ PASS |
+
+## G5 Multi-Role Load Profile & Baseline Evidence — 2026-12-25
+
+### 1. Multi-Role k6 Coverage (Student, Parent, Admin / Reviewer)
+
+Expanded the k6 suite in `tests/load/` to cover all core user journeys alongside the existing student scripts (`browse.js`, `dashboard.js`, `student_flow.js`):
+
+- [`parent_flow.js`](parent_flow.js) — Ramps 0 → 10 → 25 → 0 VUs across `GET /api/v1/parent/students` (`p(95)<150`), `GET /api/v1/parent/students/{id}/dashboard` (`p(95)<400`), and `GET /api/v1/parent/students/{id}/progress` (`p(95)<400`), auto-discovering the first linked student in `setup()` when `STUDENT_ID` is omitted.
+- [`admin_flow.js`](admin_flow.js) — Ramps 0 → 5 → 15 → 0 VUs across `GET /api/v1/admin/users?page=1&pageSize=20`, `GET /api/v1/admin/audit-log?page=1&pageSize=20`, and `GET /api/v1/admin/content/{type}?page=1&pageSize=20` (`p(95)<150`), plus optional `GET /api/v1/review/revisions` (`p(95)<150`) when `REVIEWER_TOKEN` is provided.
+
+### 2. Multi-Role Co-Located Baseline (`LoadProfileTests`, Release build → isolated Docker `postgres:16-alpine`)
+
+Measured on `2026-12-25` via `dotnet test tests/CodeBac.IntegrationTests/CodeBac.IntegrationTests.csproj -c Release --filter "FullyQualifiedName~LoadProfileTests.ReadAndTransactionalLatency_MeetsNfrTargets" --logger "console;verbosity=detailed"` against an isolated ephemeral `postgres:16-alpine` container (warmed up before sampling; 20 samples per read/aggregate endpoint, 10 samples each for `PUT /users/profile` and `PATCH /lessons/{id}/progress`, 5 samples each for quiz `start`/`save`/`submit`). As in F5, this verifies EF/SQL overhead and index usage on the seeded curriculum + 1 seeded row per new table; run the k6 scripts against the deployed Render + Neon stack in H4 for multi-VU production percentiles.
+
+| Role | Path | Category | P50 | P95 | Target | Verdict |
+|---|---|---|---|---|---|---|
+| Student | `GET /api/v1/subjects` | Simple Read | 2.6 ms | **2.9 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/subjects/{id}/units` | Simple Read | 3.2 ms | **3.6 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/glossary?page=1&pageSize=20` | Simple Read | 2.4 ms | **2.8 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/search?q=Python` | Simple Read | 6.8 ms | **8.0 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/recommendations` | Simple Read | 3.5 ms | **4.0 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/quizzes?page=1&pageSize=20` | Simple Read | 14.9 ms | **18.1 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/gamification/points-history` | Simple Read | 2.9 ms | **5.2 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/gamification/leaderboard?type=alltime` | Simple Read | 2.2 ms | **2.5 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/gamification/leaderboard?type=weekly` | Simple Read | 2.6 ms | **2.8 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/community/posts?page=1&pageSize=20` | Simple Read | 3.5 ms | **4.5 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/ai/tutor/history?page=1&pageSize=20` | Simple Read | 2.7 ms | **3.3 ms** | < 150 ms | ✅ PASS |
+| Parent | `GET /api/v1/parent/students` | Simple Read | 2.8 ms | **3.2 ms** | < 150 ms | ✅ PASS |
+| Admin | `GET /api/v1/admin/users?page=1&pageSize=20` | Simple Read | 2.7 ms | **3.0 ms** | < 150 ms | ✅ PASS |
+| Admin | `GET /api/v1/admin/audit-log?action=f5_perf_seed` | Simple Read | 3.1 ms | **5.4 ms** | < 150 ms | ✅ PASS |
+| Admin | `GET /api/v1/admin/content/lesson?page=1&pageSize=20` | Simple Read | 4.8 ms | **5.6 ms** | < 150 ms | ✅ PASS |
+| Reviewer | `GET /api/v1/review/revisions` | Simple Read | 1.7 ms | **2.1 ms** | < 150 ms | ✅ PASS |
+| Student | `GET /api/v1/users/me/dashboard` | Aggregate Read | 10.8 ms | **12.0 ms** | < 400 ms | ✅ PASS |
+| Student | `GET /api/v1/progress/overview` | Aggregate Read | 7.9 ms | **9.3 ms** | < 400 ms | ✅ PASS |
+| Student | `GET /api/v1/gamification/me` | Aggregate Read | 9.6 ms | **10.3 ms** | < 400 ms | ✅ PASS |
+| Parent | `GET /api/v1/parent/students/{id}/dashboard` | Aggregate Read | 9.0 ms | **9.7 ms** | < 400 ms | ✅ PASS |
+| Parent | `GET /api/v1/parent/students/{id}/progress` | Aggregate Read | 12.5 ms | **17.0 ms** | < 400 ms | ✅ PASS |
+| Student | `PUT /api/v1/users/profile` (real `UPDATE`) | Transactional Write | 7.8 ms | **10.4 ms** | < 400 ms | ✅ PASS |
+| Student | `PATCH /api/v1/lessons/{id}/progress` | Transactional Write | 10.2 ms | **42.1 ms** | < 400 ms | ✅ PASS |
+| Student | `POST /api/v1/quizzes/{id}/attempts` | Transactional Write | 15.6 ms | **16.3 ms** | < 400 ms | ✅ PASS |
+| Student | `PUT /api/v1/quizzes/{id}/attempts/{attemptId}/answers` | Transactional Write | 11.5 ms | **14.4 ms** | < 400 ms | ✅ PASS |
+| Student | `POST /api/v1/quizzes/{id}/attempts/{attemptId}/submit` | Transactional Write | 26.0 ms | **30.8 ms** | < 400 ms | ✅ PASS |
+
+### 3. CI Artifact Upload & Reproducibility
+
+- `.github/workflows/ci.yml` runs `CodeBac.Domain.Tests` with `--settings coverage.runsettings --collect:"XPlat Code Coverage"` and `CodeBac.IntegrationTests` (including `LoadProfileTests`) against `postgres:16-alpine`, and uploads `TestResults/*.trx` (which embeds per-endpoint `LoadProfileTests` P50/P95 output), `TestResults/**/coverage.cobertura.xml`, `artifacts-out/openapi.generated.json`, `tests/load/RESULTS.md`, and `tests/load/*.js` under the `ci-artifacts` artifact bundle.
+- Full CLI reproduction instructions for both local `LoadProfileTests` and deployed k6 runs are documented in [`README.md`](README.md).
 
 How to reproduce: see [`README.md`](README.md). Record the exact `BASE_URL`
 (local vs Render) and whether the service was warm, because Render free cold starts

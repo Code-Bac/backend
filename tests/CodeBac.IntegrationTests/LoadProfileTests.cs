@@ -60,10 +60,11 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
     [Fact]
     public async Task ReadAndTransactionalLatency_MeetsNfrTargets()
     {
-        var (studentId, adminId, reviewerId, subjectId, lessonId, quizId, questionId, correctOptionId) =
+        var (studentId, parentId, adminId, reviewerId, subjectId, lessonId, quizId, questionId, correctOptionId) =
             await SeedPerformanceDatasetAsync();
 
         using var studentClient = _factory.CreateAuthenticatedClient(studentId, "student");
+        using var parentClient = _factory.CreateAuthenticatedClient(parentId, "parent");
         using var adminClient = _factory.CreateAuthenticatedClient(adminId, "admin");
         using var reviewerClient = _factory.CreateAuthenticatedClient(reviewerId, "reviewer");
 
@@ -81,7 +82,10 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
             ("GET /gamification/leaderboard?type=weekly", studentClient, "/api/v1/gamification/leaderboard?type=weekly"),
             ("GET /community/posts", studentClient, "/api/v1/community/posts?page=1&pageSize=20"),
             ("GET /ai/tutor/history", studentClient, "/api/v1/ai/tutor/history?page=1&pageSize=20"),
+            ("GET /parent/students", parentClient, "/api/v1/parent/students"),
+            ("GET /admin/users", adminClient, "/api/v1/admin/users?page=1&pageSize=20"),
             ("GET /admin/audit-log", adminClient, "/api/v1/admin/audit-log?page=1&pageSize=20&action=f5_perf_seed"),
+            ("GET /admin/content/lesson", adminClient, "/api/v1/admin/content/lesson?page=1&pageSize=20"),
             ("GET /review/revisions", reviewerClient, "/api/v1/review/revisions"),
         };
 
@@ -90,6 +94,8 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
             ("GET /users/me/dashboard", studentClient, "/api/v1/users/me/dashboard"),
             ("GET /progress/overview", studentClient, "/api/v1/progress/overview"),
             ("GET /gamification/me", studentClient, "/api/v1/gamification/me"),
+            ("GET /parent/students/{id}/dashboard", parentClient, $"/api/v1/parent/students/{studentId}/dashboard"),
+            ("GET /parent/students/{id}/progress", parentClient, $"/api/v1/parent/students/{studentId}/progress"),
         };
 
         // Warm up JIT, EF query plan cache, and Npgsql pool on every measured read endpoint.
@@ -237,11 +243,21 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
     {
         var repoRoot = FindRepoRoot();
         var loadDir = Path.Combine(repoRoot, "tests", "load");
+        var ciPath = Path.Combine(repoRoot, ".github", "workflows", "ci.yml");
 
         var browse = File.ReadAllText(Path.Combine(loadDir, "browse.js"));
         var dashboard = File.ReadAllText(Path.Combine(loadDir, "dashboard.js"));
         var studentFlow = File.ReadAllText(Path.Combine(loadDir, "student_flow.js"));
+        var parentFlowPath = Path.Combine(loadDir, "parent_flow.js");
+        var adminFlowPath = Path.Combine(loadDir, "admin_flow.js");
         var results = File.ReadAllText(Path.Combine(loadDir, "RESULTS.md"));
+        var ciYaml = File.ReadAllText(ciPath);
+
+        File.Exists(parentFlowPath).Should().BeTrue("parent journey k6 script must exist");
+        File.Exists(adminFlowPath).Should().BeTrue("admin/reviewer journey k6 script must exist");
+
+        var parentFlow = File.ReadAllText(parentFlowPath);
+        var adminFlow = File.ReadAllText(adminFlowPath);
 
         browse.Should().Contain("/api/v1/subjects").And.Contain("/api/v1/glossary");
         dashboard.Should().Contain("/api/v1/users/me/dashboard");
@@ -259,8 +275,29 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
         studentFlow.Should().Contain("p(95)<150");
         studentFlow.Should().Contain("p(95)<400");
 
+        parentFlow.Should().Contain("/api/v1/parent/students");
+        parentFlow.Should().Contain("/dashboard");
+        parentFlow.Should().Contain("/progress");
+        parentFlow.Should().Contain("p(95)<150");
+        parentFlow.Should().Contain("p(95)<400");
+
+        adminFlow.Should().Contain("/api/v1/admin/users");
+        adminFlow.Should().Contain("/api/v1/admin/audit-log");
+        adminFlow.Should().Contain("/api/v1/admin/content/");
+        adminFlow.Should().Contain("/api/v1/review/revisions");
+        adminFlow.Should().Contain("p(95)<150");
+
         results.Should().Contain("F5");
+        results.Should().Contain("G5");
         results.Should().Contain("student_flow.js");
+        results.Should().Contain("parent_flow.js");
+        results.Should().Contain("admin_flow.js");
+        results.Should().Contain("GET /api/v1/parent/students");
+        results.Should().Contain("GET /api/v1/admin/users");
+
+        ciYaml.Should().Contain("tests/load/RESULTS.md");
+        ciYaml.Should().Contain("tests/load/*.js");
+        ciYaml.Should().Contain("coverage.cobertura.xml");
     }
 
     private static async Task<List<double>> MeasureAsync(int count, Func<Task> action)
@@ -283,20 +320,24 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
         return sorted[idx];
     }
 
-    private async Task<(Guid StudentId, Guid AdminId, Guid ReviewerId, Guid SubjectId, Guid LessonId, Guid QuizId, Guid QuestionId, Guid CorrectOptionId)>
+    private async Task<(Guid StudentId, Guid ParentId, Guid AdminId, Guid ReviewerId, Guid SubjectId, Guid LessonId, Guid QuizId, Guid QuestionId, Guid CorrectOptionId)>
         SeedPerformanceDatasetAsync()
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
 
         var studentId = Guid.NewGuid();
+        var parentId = Guid.NewGuid();
         var adminId = Guid.NewGuid();
         var reviewerId = Guid.NewGuid();
         db.Users.AddRange(
             new User { Id = studentId, Email = $"f5_stu_{studentId:N}@codebac.test", FullName = "F5 Student", Role = UserRole.Student, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow },
+            new User { Id = parentId, Email = $"g5_par_{parentId:N}@codebac.test", FullName = "G5 Parent", Role = UserRole.Parent, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow },
             new User { Id = adminId, Email = $"f5_adm_{adminId:N}@codebac.test", FullName = "F5 Admin", Role = UserRole.Admin, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow },
             new User { Id = reviewerId, Email = $"f5_rev_{reviewerId:N}@codebac.test", FullName = "F5 Reviewer", Role = UserRole.Reviewer, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow });
         db.StudentProfiles.Add(new StudentProfile { StudentId = studentId, TotalPoints = 50, LeaderboardOptIn = true, CreatedAt = DateTime.UtcNow });
+        db.Streaks.Add(new Streak { Id = Guid.NewGuid(), StudentId = studentId, CurrentStreak = 3, LongestStreak = 5, LastLoginDate = DateOnly.FromDateTime(DateTime.UtcNow), CreatedAt = DateTime.UtcNow });
+        db.ParentStudentRelationships.Add(new ParentStudentRelationship { Id = Guid.NewGuid(), ParentId = parentId, StudentId = studentId, CreatedAt = DateTime.UtcNow });
 
         var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "مادة F5", TitleEn = $"Python F5 Subject {Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow };
         var unit = new Unit { Id = Guid.NewGuid(), SubjectId = subject.Id, TitleAr = "وحدة F5", TitleEn = "Python F5 Unit", OrderIndex = 1, CreatedAt = DateTime.UtcNow };
@@ -324,7 +365,7 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
         db.AuditLogs.Add(new AuditLog { Id = Guid.NewGuid(), UserId = adminId, Action = "F5_PERF_SEED", Details = "{}", CreatedAt = DateTime.UtcNow });
 
         await db.SaveChangesAsync();
-        return (studentId, adminId, reviewerId, subject.Id, lesson.Id, quiz.Id, question.Id, optRight.Id);
+        return (studentId, parentId, adminId, reviewerId, subject.Id, lesson.Id, quiz.Id, question.Id, optRight.Id);
     }
 
     private static string FindRepoRoot()
