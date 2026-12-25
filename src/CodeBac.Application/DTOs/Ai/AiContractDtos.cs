@@ -27,7 +27,8 @@ public record HintRequestDto(
     string ExerciseStatement,
     string? SourceCode,
     int HintNumber,
-    string Language = "python");
+    string Language = "python",
+    string ReplyLanguage = "ar");
 
 public record HintResponseDto(string Hint, bool IsFallback = false);
 
@@ -37,14 +38,25 @@ public record CodeReviewTestResultDto(
     bool Passed,
     bool IsHidden);
 
+/// <summary>One structured improvement suggestion returned by AI code review.</summary>
+public record CodeReviewSuggestionDto(
+    string Title,
+    string Why,
+    string? Example = null);
+
 /// <summary>Request payload for <c>POST /internal/code-review</c>.</summary>
 public record CodeReviewRequestDto(
     string ExerciseStatement,
     string Language,
     string SourceCode,
-    IReadOnlyList<CodeReviewTestResultDto> TestResults);
+    IReadOnlyList<CodeReviewTestResultDto> TestResults,
+    string ReplyLanguage = "ar");
 
-public record CodeReviewResponseDto(string Feedback);
+public record CodeReviewResponseDto(
+    string Feedback,
+    bool? LooksCorrect = null,
+    IReadOnlyList<CodeReviewSuggestionDto>? Suggestions = null,
+    string? SyntaxError = null);
 
 /// <summary>Request payload for <c>POST /internal/generate-questions</c>.</summary>
 public record GenerateQuestionsRequestDto(

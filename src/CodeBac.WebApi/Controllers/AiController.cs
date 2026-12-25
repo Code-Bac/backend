@@ -349,7 +349,7 @@ public class AiController : ControllerBase
         IReadOnlyList<string> protectedSolutions,
         string language)
     {
-        if (ContainsBlockedSolution(answer, protectedSolutions))
+        if (SolutionLeakGuard.ContainsBlockedSolution(answer, protectedSolutions))
         {
             return string.Equals(language, "en", StringComparison.OrdinalIgnoreCase)
                 ? "Let's solve this step by step instead of jumping straight to the full solution. First, try submitting an initial attempt: what inputs does the problem give you, and what should your first line of code compute?"
@@ -357,32 +357,6 @@ public class AiController : ControllerBase
         }
 
         return answer;
-    }
-
-    private static bool ContainsBlockedSolution(string answer, IReadOnlyList<string> protectedSolutions)
-    {
-        if (answer.Contains("```", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        if (protectedSolutions.Count == 0)
-        {
-            return false;
-        }
-
-        var normalizedAnswer = NormalizeCode(answer);
-        foreach (var solution in protectedSolutions)
-        {
-            var normalizedSolution = NormalizeCode(solution);
-            if (normalizedSolution.Length >= 8 &&
-                normalizedAnswer.Contains(normalizedSolution, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static string ResolveLessonName(string? aiLessonKey, string titleAr) =>
@@ -408,9 +382,6 @@ public class AiController : ControllerBase
 
         return trimmed;
     }
-
-    private static string NormalizeCode(string text) =>
-        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength] + "…";

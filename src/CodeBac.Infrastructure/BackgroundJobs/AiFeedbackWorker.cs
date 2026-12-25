@@ -1,3 +1,4 @@
+using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
@@ -117,14 +118,20 @@ public class AiFeedbackWorker : BackgroundService
                 .ToList();
 
             var review = await aiService.ReviewCodeAsync(
-                new CodeReviewRequestDto(exerciseDesc, "python", submission.SubmittedCode, testResults),
+                new CodeReviewRequestDto(
+                    exerciseDesc,
+                    "python",
+                    submission.SubmittedCode,
+                    testResults,
+                    ReplyLanguage: "ar"),
                 ct);
-            var feedback = string.IsNullOrWhiteSpace(review.Feedback)
-                || review.Feedback is ExerciseSubmission.AiFeedbackPending
+            var trimmedFeedback = review.Feedback?.Trim();
+            var feedback = string.IsNullOrWhiteSpace(trimmedFeedback)
+                || trimmedFeedback is ExerciseSubmission.AiFeedbackPending
                     or ExerciseSubmission.AiFeedbackProcessing
                     or ExerciseSubmission.AiFeedbackUnavailable
                 ? ExerciseSubmission.AiFeedbackUnavailable
-                : review.Feedback;
+                : CodeReviewFeedbackCodec.Serialize(review) ?? ExerciseSubmission.AiFeedbackUnavailable;
 
             // 2. Commit conditionally (only if worker still owns the lease)
             var rowsAffected = await db.Database.ExecuteSqlInterpolatedAsync($@"

@@ -161,15 +161,34 @@ public sealed class HintService : IHintService
             .Select(s => s.SubmittedCode)
             .FirstOrDefaultAsync(ct);
 
+        var protectedSolutions = string.IsNullOrWhiteSpace(exercise.SolutionCode)
+            ? Array.Empty<string>()
+            : [exercise.SolutionCode];
+
         try
         {
             var aiHint = await _aiService.GetHintAsync(
-                new HintRequestDto(exercise.Description, latestCode, hintNumber, "python"),
+                new HintRequestDto(
+                    exercise.Description,
+                    latestCode,
+                    hintNumber,
+                    "python",
+                    ReplyLanguage: "ar"),
                 ct);
 
             if (!aiHint.IsFallback && !string.IsNullOrWhiteSpace(aiHint.Hint))
             {
-                return (aiHint.Hint, IsFallback: false);
+                if (SolutionLeakGuard.ContainsBlockedSolution(aiHint.Hint, protectedSolutions))
+                {
+                    _logger.LogWarning(
+                        "AI hint response for exercise {ExerciseId} hint #{HintNumber} was blocked by solution-leak guard; checking authored fallback.",
+                        exercise.Id,
+                        hintNumber);
+                }
+                else
+                {
+                    return (aiHint.Hint, IsFallback: false);
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

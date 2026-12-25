@@ -1,3 +1,5 @@
+using CodeBac.Application.DTOs.Ai;
+
 namespace CodeBac.Application.DTOs.Exercises;
 
 /// <summary>
@@ -8,6 +10,9 @@ public record SubmissionReviewDto(
     Guid SubmissionId,
     Guid ExerciseId,
     string Status,
-    string? Feedback
+    string? Feedback,
+    bool? LooksCorrect = null,
+    IReadOnlyList<CodeReviewSuggestionDto>? Suggestions = null,
+    string? SyntaxError = null
 );
 

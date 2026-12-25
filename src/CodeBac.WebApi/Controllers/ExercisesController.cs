@@ -252,11 +252,17 @@ public class ExercisesController : ControllerBase
         var state = row.IsCorrect
             ? ExerciseSubmission.GetReviewState(row.AiFeedback)
             : "unavailable";
+        var decoded = state == "available"
+            ? CodeReviewFeedbackCodec.Parse(row.AiFeedback)
+            : null;
         return Ok(new SubmissionReviewDto(
             row.Id,
             row.ExerciseId,
             state,
-            state == "available" ? row.AiFeedback : null));
+            decoded?.Feedback,
+            decoded?.LooksCorrect,
+            decoded?.Suggestions,
+            decoded?.SyntaxError));
     }
 
     // POST /api/v1/exercises/{id}/hints

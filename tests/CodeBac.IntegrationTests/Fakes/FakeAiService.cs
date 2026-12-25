@@ -13,6 +13,8 @@ public sealed class FakeAiService : IAiService
     public bool ForceHintFailure { get; set; }
     public bool ForceCodeReviewFailure { get; set; }
     public IReadOnlyList<GeneratedQuestionDto>? GeneratedQuestionsOverride { get; set; }
+    public HintResponseDto? HintResponseOverride { get; set; }
+    public HintRequestDto? LastHintRequest { get; private set; }
 
     public Task<TutorResponseDto> AskTutorAsync(TutorRequestDto request, CancellationToken ct = default)
     {
@@ -55,9 +57,15 @@ public sealed class FakeAiService : IAiService
 
     public Task<HintResponseDto> GetHintAsync(HintRequestDto request, CancellationToken ct = default)
     {
+        LastHintRequest = request;
         if (ForceHintFailure)
         {
             throw new ServiceUnavailableException("Forced hint failure.", ErrorCodes.AiUnavailable);
+        }
+
+        if (HintResponseOverride is not null)
+        {
+            return Task.FromResult(HintResponseOverride);
         }
 
         var hint = request.HintNumber <= 1

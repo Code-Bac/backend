@@ -11,8 +11,10 @@ using CodeBac.IntegrationTests.Fakes;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Http;
 
 namespace CodeBac.IntegrationTests;
 
@@ -386,6 +388,97 @@ public class HintTests : IClassFixture<TestWebApplicationFactory>
         (await client.PostAsync($"/api/v1/exercises/{exercise.Id}/hints", null)).StatusCode.Should().Be(HttpStatusCode.OK);
         var afterTwo = await client.GetFromJsonAsync<ExerciseDetailDto>($"/api/v1/exercises/{exercise.Id}", TestJson.Options);
         afterTwo!.HintsUsed.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task GatewayExplicitFallback_UsesAuthoredHintCleanly()
+    {
+        var fakeHandler = new FakeAiHandler
+        {
+            HintResponseOverride = new CodeBac.Application.DTOs.Ai.HintResponseDto(string.Empty, IsFallback: true)
+        };
+
+        await using var app = _factory.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["AiService:BaseUrl"] = "https://ai.fake.local",
+                    ["AiService:InternalKey"] = "test-internal-key",
+                    ["AiService:TimeoutSeconds"] = "5"
+                });
+            });
+
+            builder.ConfigureServices(services =>
+            {
+                services.Configure<HttpClientFactoryOptions>(nameof(IAiService), opts =>
+                {
+                    opts.HttpMessageHandlerBuilderActions.Add(b => b.PrimaryHandler = fakeHandler);
+                });
+            });
+        });
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var (studentId, exercise) = await SeedExerciseAsync(db, includeAuthoredHints: true);
+        var client = CreateStudentClient(app, studentId);
+
+        var resp = await client.PostAsync($"/api/v1/exercises/{exercise.Id}/hints", null);
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await resp.Content.ReadFromJsonAsync<HintResponseDto>(TestJson.Options);
+        dto!.HintNumber.Should().Be(1);
+        dto.IsFallback.Should().BeTrue();
+        dto.Content.Should().Contain("Authored Hint 1");
+
+        var aiCall = fakeHandler.CapturedRequests.Should().ContainSingle(r =>
+            r.Method == HttpMethod.Post && r.Path == "/internal/hint").Subject;
+        using var reqDoc = JsonDocument.Parse(aiCall.Body!);
+        reqDoc.RootElement.GetProperty("replyLanguage").GetString().Should().Be("ar");
+    }
+
+    [Fact]
+    public async Task AiHintWithSolutionLeak_FallsBackToAuthoredHint()
+    {
+        var (app, fakeAi) = CreateHintFactory();
+        await using var _ = app;
+        fakeAi.HintResponseOverride = new CodeBac.Application.DTOs.Ai.HintResponseDto(
+            "Here is the answer:\n```python\nprint(a + b)\n```",
+            IsFallback: false);
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        // 1. With authored hint -> falls back safely to authored hint
+        var (student1, exercise1) = await SeedExerciseAsync(db, includeAuthoredHints: true);
+        var client1 = CreateStudentClient(app, student1);
+        var resp1 = await client1.PostAsync($"/api/v1/exercises/{exercise1.Id}/hints", null);
+        resp1.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto1 = await resp1.Content.ReadFromJsonAsync<HintResponseDto>(TestJson.Options);
+        dto1!.IsFallback.Should().BeTrue();
+        dto1.Content.Should().Contain("Authored Hint 1");
+        fakeAi.LastHintRequest!.ReplyLanguage.Should().Be("ar");
+
+        // 2. Unfenced normalized exact match of exercise.SolutionCode -> also falls back safely
+        fakeAi.HintResponseOverride = new CodeBac.Application.DTOs.Ai.HintResponseDto(
+            "Just write a = int(input())   b = int(input()) print(a + b) to pass.",
+            IsFallback: false);
+        var (student3, exercise3) = await SeedExerciseAsync(db, includeAuthoredHints: true);
+        var client3 = CreateStudentClient(app, student3);
+        var resp3 = await client3.PostAsync($"/api/v1/exercises/{exercise3.Id}/hints", null);
+        resp3.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto3 = await resp3.Content.ReadFromJsonAsync<HintResponseDto>(TestJson.Options);
+        dto3!.IsFallback.Should().BeTrue();
+        dto3.Content.Should().Contain("Authored Hint 1");
+
+        // 3. Without authored hint -> returns 503 and refunds quota without burning slot
+        var (student2, exercise2) = await SeedExerciseAsync(db, includeAuthoredHints: false);
+        var client2 = CreateStudentClient(app, student2);
+        var resp2 = await client2.PostAsync($"/api/v1/exercises/{exercise2.Id}/hints", null);
+        resp2.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+
+        var detail2 = await client2.GetFromJsonAsync<ExerciseDetailDto>($"/api/v1/exercises/{exercise2.Id}", TestJson.Options);
+        detail2!.HintsUsed.Should().Be(0);
     }
 }
 

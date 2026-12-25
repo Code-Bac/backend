@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.DTOs.Exercises;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
@@ -238,6 +239,98 @@ public class CodeReviewTests : IClassFixture<TestWebApplicationFactory>
         var reviewDto = await reviewResp.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
         reviewDto!.Status.Should().Be("unavailable");
         reviewDto.Feedback.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task StructuredReview_RoundTripsLooksCorrectSuggestionsAndSyntaxError()
+    {
+        var fakeHandler = new FakeAiHandler
+        {
+            CodeReviewResponseOverride = new CodeReviewResponseDto(
+                Feedback: "Good logic, with a few small readability tips.",
+                LooksCorrect: true,
+                Suggestions:
+                [
+                    new CodeReviewSuggestionDto("Suggestion 1", "Why 1", "    print(total)\n"),
+                    new CodeReviewSuggestionDto("Suggestion 2", "Why 2"),
+                    new CodeReviewSuggestionDto("Suggestion 3", "Why 3"),
+                    new CodeReviewSuggestionDto("Suggestion 4 (capped)", "Why 4")
+                ],
+                SyntaxError: "SyntaxError: missing parenthesis")
+        };
+
+        await using var app = CreateFactoryWithFakeAi(fakeHandler);
+        var worker = ActivatorUtilities.CreateInstance<AiFeedbackWorker>(app.Services);
+        await DrainPendingJobsAsync(worker);
+        fakeHandler.CapturedRequests.Clear();
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var (studentId, studentEmail, exercise) = await SeedExerciseAsync(db);
+        var client = CreateStudentClient(app, studentId, studentEmail);
+
+        var submitResp = await client.PostAsJsonAsync(
+            $"/api/v1/exercises/{exercise.Id}/submit",
+            new SubmitExerciseRequest(ValidSumCode));
+        submitResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var submitDto = await submitResp.Content.ReadFromJsonAsync<SubmissionResultDto>(TestJson.Options);
+
+        (await worker.ProcessNextJobAsync()).Should().BeTrue();
+
+        var aiCall = fakeHandler.CapturedRequests.Should().ContainSingle(r =>
+            r.Method == HttpMethod.Post && r.Path == "/internal/code-review").Subject;
+        using (var reqDoc = JsonDocument.Parse(aiCall.Body!))
+        {
+            reqDoc.RootElement.GetProperty("replyLanguage").GetString().Should().Be("ar");
+        }
+
+        var reviewResp = await client.GetAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submitDto!.SubmissionId}/review");
+        reviewResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reviewDto = await reviewResp.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        reviewDto!.Status.Should().Be("available");
+        reviewDto.Feedback.Should().Be("Good logic, with a few small readability tips.");
+        reviewDto.LooksCorrect.Should().BeTrue();
+        reviewDto.SyntaxError.Should().Be("SyntaxError: missing parenthesis");
+        reviewDto.Suggestions.Should().HaveCount(3);
+        reviewDto.Suggestions![0].Example.Should().Be("    print(total)");
+        reviewDto.Suggestions.Select(s => s.Title).Should().Equal("Suggestion 1", "Suggestion 2", "Suggestion 3");
+    }
+
+    [Fact]
+    public async Task LegacyPlainTextFeedback_RemainsBackwardsCompatible()
+    {
+        await using var app = CreateFactoryWithFakeAi(new FakeAiHandler());
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var (studentId, studentEmail, exercise) = await SeedExerciseAsync(db);
+
+        var submission = new ExerciseSubmission
+        {
+            Id = Guid.NewGuid(),
+            StudentId = studentId,
+            ExerciseId = exercise.Id,
+            SubmittedCode = ValidSumCode,
+            Status = SubmissionStatus.Completed,
+            IsCorrect = true,
+            AiFeedback = "Legacy plain-text feedback stored before AI-3.",
+            SubmittedAt = DateTime.UtcNow
+        };
+        db.ExerciseSubmissions.Add(submission);
+        await db.SaveChangesAsync();
+
+        var client = CreateStudentClient(app, studentId, studentEmail);
+        var reviewResp = await client.GetAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submission.Id}/review");
+        reviewResp.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var reviewDto = await reviewResp.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        reviewDto!.Status.Should().Be("available");
+        reviewDto.Feedback.Should().Be("Legacy plain-text feedback stored before AI-3.");
+        reviewDto.LooksCorrect.Should().BeNull();
+        reviewDto.Suggestions.Should().BeNull();
+        reviewDto.SyntaxError.Should().BeNull();
     }
 
     private WebApplicationFactory<Program> CreateFactoryWithFakeAi(

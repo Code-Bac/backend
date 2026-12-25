@@ -28,6 +28,8 @@ public sealed class FakeAiHandler : HttpMessageHandler
     public bool SimulateTimeout { get; set; }
     public string? RawGenerateQuestionsResponseOverride { get; set; }
     public string? RawTutorAnswerOverride { get; set; }
+    public CodeReviewResponseDto? CodeReviewResponseOverride { get; set; }
+    public HintResponseDto? HintResponseOverride { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -62,7 +64,7 @@ public sealed class FakeAiHandler : HttpMessageHandler
             ])),
             ("POST", "/internal/code-review") => ForceCodeReviewFailure
                 ? ErrorResponse(HttpStatusCode.ServiceUnavailable, ErrorCodes.AiFeedbackUnavailable, "Forced code review failure.")
-                : JsonResponse(HttpStatusCode.OK, new CodeReviewResponseDto(
+                : JsonResponse(HttpStatusCode.OK, CodeReviewResponseOverride ?? new CodeReviewResponseDto(
                     "Good structure: input parsing is concise and avoids redundant variables.")),
             ("POST", "/internal/hint") => BuildHintResponse(body),
             ("POST", "/internal/generate-questions") => RawGenerateQuestionsResponseOverride is not null
@@ -134,6 +136,11 @@ public sealed class FakeAiHandler : HttpMessageHandler
         if (ForceHintFailure)
         {
             return ErrorResponse(HttpStatusCode.ServiceUnavailable, ErrorCodes.AiUnavailable, "Forced hint failure.");
+        }
+
+        if (HintResponseOverride is not null)
+        {
+            return JsonResponse(HttpStatusCode.OK, HintResponseOverride);
         }
 
         var hintNumber = 1;

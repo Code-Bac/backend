@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Ai;
 using FluentAssertions;
 
 namespace CodeBac.Domain.Tests;
@@ -130,5 +131,83 @@ public class CommonUtilitiesTests
 
         opts.QuestionGenerationTimeoutSeconds = 120;
         opts.EffectiveQuestionGenerationTimeoutSeconds.Should().Be(120);
+    }
+
+    [Fact]
+    public void CodeReviewFeedbackCodec_HandlesPlainTextAndStructuredRoundTrips()
+    {
+        var plain = new CodeReviewResponseDto("  Clear variable names.  ");
+        var plainSerialized = CodeReviewFeedbackCodec.Serialize(plain);
+        plainSerialized.Should().Be("Clear variable names.");
+
+        var plainParsed = CodeReviewFeedbackCodec.Parse(plainSerialized);
+        plainParsed.Should().NotBeNull();
+        plainParsed!.Feedback.Should().Be("Clear variable names.");
+        plainParsed.LooksCorrect.Should().BeNull();
+        plainParsed.Suggestions.Should().BeNull();
+        plainParsed.SyntaxError.Should().BeNull();
+
+        var structured = new CodeReviewResponseDto(
+            "Good solution overall.",
+            LooksCorrect: true,
+            Suggestions:
+            [
+                new CodeReviewSuggestionDto("Use f-string", "Cleaner output formatting.", "    print(f\"{total}\")\r\n"),
+                new CodeReviewSuggestionDto("", "Should be dropped because title is empty.")
+            ],
+            SyntaxError: "  SyntaxError: expected ':'  ");
+
+        var serialized = CodeReviewFeedbackCodec.Serialize(structured);
+        serialized.Should().NotBeNull();
+        serialized!.Should().StartWith("{");
+
+        var parsed = CodeReviewFeedbackCodec.Parse(serialized);
+        parsed.Should().NotBeNull();
+        parsed!.Feedback.Should().Be("Good solution overall.");
+        parsed.LooksCorrect.Should().BeTrue();
+        parsed.SyntaxError.Should().Be("SyntaxError: expected ':'");
+        parsed.Suggestions.Should().ContainSingle();
+        parsed.Suggestions![0].Title.Should().Be("Use f-string");
+        parsed.Suggestions[0].Why.Should().Be("Cleaner output formatting.");
+        parsed.Suggestions[0].Example.Should().Be("    print(f\"{total}\")");
+
+        // Malformed or non-envelope text starting with '{' falls back safely to plain text
+        var malformed = "{not valid json";
+        var malformedParsed = CodeReviewFeedbackCodec.Parse(malformed);
+        malformedParsed!.Feedback.Should().Be(malformed);
+        malformedParsed.LooksCorrect.Should().BeNull();
+        malformedParsed.Suggestions.Should().BeNull();
+        malformedParsed.SyntaxError.Should().BeNull();
+
+        var nonEnvelope = "{\"other\":123}";
+        var nonEnvelopeParsed = CodeReviewFeedbackCodec.Parse(nonEnvelope);
+        nonEnvelopeParsed!.Feedback.Should().Be(nonEnvelope);
+        nonEnvelopeParsed.LooksCorrect.Should().BeNull();
+
+        CodeReviewFeedbackCodec.Serialize(new CodeReviewResponseDto("   ")).Should().BeNull();
+        CodeReviewFeedbackCodec.Parse(null).Should().BeNull();
+        CodeReviewFeedbackCodec.Parse("   ").Should().BeNull();
+    }
+
+    [Fact]
+    public void SolutionLeakGuard_BlocksFencesAndLongNormalizedSolutions()
+    {
+        var solutions = new[] { "a = int(input())\nb = int(input())\nprint(a + b)", "print(1)" };
+
+        SolutionLeakGuard.ContainsBlockedSolution("Try:\n```python\nprint(1)\n```", [])
+            .Should().BeTrue("markdown code fences must always be blocked");
+
+        SolutionLeakGuard.ContainsBlockedSolution(
+            "You can write a = int(input())   b = int(input()) print(a + b) directly.",
+            solutions)
+            .Should().BeTrue("whitespace-normalized exact solution match >= 8 chars must be blocked");
+
+        SolutionLeakGuard.ContainsBlockedSolution("Short check: print(1)", ["x = 1"])
+            .Should().BeFalse("solutions shorter than 8 chars should be ignored");
+
+        SolutionLeakGuard.ContainsBlockedSolution(
+            "Think about how int(input()) converts strings before adding them.",
+            solutions)
+            .Should().BeFalse("conceptual hints without code fences or full solution should be allowed");
     }
 }

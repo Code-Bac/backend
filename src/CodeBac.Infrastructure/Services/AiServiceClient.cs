@@ -23,6 +23,11 @@ public class AiServiceClient : IAiService
     private const int MaxSourcesCount = 20;
     private const int MaxQuestionsCount = 20;
     private const int MaxOptionsCount = 6;
+    private const int MaxSuggestionsCount = 3;
+    private const int MaxSuggestionTitleLength = 200;
+    private const int MaxSuggestionWhyLength = 1000;
+    private const int MaxSuggestionExampleLength = 1000;
+    private const int MaxSyntaxErrorLength = 500;
 
     private readonly HttpClient _http;
     private readonly IOptionsMonitor<AiServiceOptions> _options;
@@ -116,7 +121,7 @@ public class AiServiceClient : IAiService
             return new CodeReviewResponseDto(string.Empty);
         }
 
-        var payload = await SendJsonAsync<CodeReviewResponseDto>(
+        var payload = await SendJsonAsync<CodeReviewHttpPayload>(
             () => CreatePostRequest("/internal/code-review", request),
             "AI code review",
             ErrorCodes.AiFeedbackUnavailable,
@@ -127,7 +132,16 @@ public class AiServiceClient : IAiService
             throw new ServiceUnavailableException("AI feedback service returned empty feedback.", ErrorCodes.AiFeedbackUnavailable);
         }
 
-        return new CodeReviewResponseDto(Truncate(payload.Feedback, MaxFeedbackLength));
+        var suggestions = SanitizeSuggestions(payload.Suggestions);
+        var syntaxError = string.IsNullOrWhiteSpace(payload.SyntaxError)
+            ? null
+            : Truncate(payload.SyntaxError, MaxSyntaxErrorLength);
+
+        return new CodeReviewResponseDto(
+            Truncate(payload.Feedback, MaxFeedbackLength),
+            payload.LooksCorrect,
+            suggestions,
+            syntaxError);
     }
 
     public async Task<HintResponseDto> GetHintAsync(HintRequestDto request, CancellationToken ct = default)
@@ -137,13 +151,23 @@ public class AiServiceClient : IAiService
             return new HintResponseDto(string.Empty, IsFallback: true);
         }
 
-        var payload = await SendJsonAsync<HintResponseDto>(
+        var payload = await SendJsonAsync<HintHttpPayload>(
             () => CreatePostRequest("/internal/hint", request),
             "AI hint",
             ErrorCodes.AiUnavailable,
             ct);
 
-        if (payload is null || string.IsNullOrWhiteSpace(payload.Hint))
+        if (payload is null)
+        {
+            throw new ServiceUnavailableException("AI hint service returned an empty hint.", ErrorCodes.AiUnavailable);
+        }
+
+        if (payload.IsFallback)
+        {
+            return new HintResponseDto(string.Empty, IsFallback: true);
+        }
+
+        if (string.IsNullOrWhiteSpace(payload.Hint))
         {
             throw new ServiceUnavailableException("AI hint service returned an empty hint.", ErrorCodes.AiUnavailable);
         }
@@ -411,6 +435,50 @@ public class AiServiceClient : IAiService
         return true;
     }
 
+    private static IReadOnlyList<CodeReviewSuggestionDto>? SanitizeSuggestions(
+        IReadOnlyList<CodeReviewSuggestionHttpPayload?>? raw)
+    {
+        if (raw is null || raw.Count == 0)
+        {
+            return null;
+        }
+
+        var sanitized = new List<CodeReviewSuggestionDto>(Math.Min(raw.Count, MaxSuggestionsCount));
+        foreach (var item in raw)
+        {
+            if (sanitized.Count >= MaxSuggestionsCount)
+            {
+                break;
+            }
+
+            if (item is null ||
+                string.IsNullOrWhiteSpace(item.Title) ||
+                string.IsNullOrWhiteSpace(item.Why))
+            {
+                continue;
+            }
+
+            var example = TrimCode(item.Example, MaxSuggestionExampleLength);
+            sanitized.Add(new CodeReviewSuggestionDto(
+                Truncate(item.Title, MaxSuggestionTitleLength),
+                Truncate(item.Why, MaxSuggestionWhyLength),
+                example));
+        }
+
+        return sanitized.Count == 0 ? null : sanitized;
+    }
+
+    private static string? TrimCode(string? value, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var trimmed = value.Trim('\r', '\n');
+        return trimmed.Length <= maxLength ? trimmed : trimmed[..maxLength];
+    }
+
     private static string Truncate(string? value, int maxLength)
     {
         var trimmed = value?.Trim() ?? string.Empty;
@@ -422,6 +490,21 @@ public class AiServiceClient : IAiService
         IReadOnlyList<TutorSourceDto>? Sources,
         bool OutOfScope,
         IReadOnlyList<string>? Citations = null);
+
+    private sealed record CodeReviewSuggestionHttpPayload(
+        string? Title,
+        string? Why,
+        string? Example = null);
+
+    private sealed record CodeReviewHttpPayload(
+        string? Feedback,
+        bool? LooksCorrect,
+        IReadOnlyList<CodeReviewSuggestionHttpPayload?>? Suggestions,
+        string? SyntaxError);
+
+    private sealed record HintHttpPayload(
+        string? Hint,
+        bool IsFallback = false);
 
     private sealed record GeneratedQuestionHttpPayload(
         string? QuestionText,
