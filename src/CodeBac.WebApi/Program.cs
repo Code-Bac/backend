@@ -21,8 +21,11 @@ Log.Logger = new LoggerConfiguration()
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Configuration
-    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+if (builder.Environment.IsDevelopment())
+{
+    builder.Configuration
+        .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
+}
 
 // ── Serilog ────────────────────────────────────────────────────────
 builder.Host.UseSerilog((ctx, services, lc) => lc
@@ -113,6 +116,20 @@ builder.Services.AddControllers()
 builder.Services.AddSwaggerServices();
 
 var app = builder.Build();
+
+// ── Auto-migrate (Render / containerized production deploys) ───────
+// Opt-in via Database:AutoMigrate=true (enabled in render.yaml; false by default).
+if (app.Configuration.GetValue<bool>("Database:AutoMigrate"))
+{
+    await using var migrateScope = app.Services.CreateAsyncScope();
+    var migrateDb = migrateScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+    if (migrateDb.Database.IsRelational())
+    {
+        app.Logger.LogInformation("Applying pending EF Core database migrations (Database:AutoMigrate=true)...");
+        await migrateDb.Database.MigrateAsync();
+        app.Logger.LogInformation("EF Core database migrations are up to date.");
+    }
+}
 
 // ── Identity roles (always ensure required roles exist on clean DBs) ─
 await using (var roleScope = app.Services.CreateAsyncScope())

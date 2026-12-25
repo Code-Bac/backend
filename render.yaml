@@ -1,7 +1,8 @@
 # Render blueprint for the CodeBac backend.
 # Deploy: Render Dashboard → New → Blueprint → select this repository.
-# Secrets (ConnectionStrings__DefaultConnection, Jwt__Key, Runner__BaseUrl) are
-# marked sync:false and must be filled in the Render dashboard — never commit them.
+# Secrets (ConnectionStrings__DefaultConnection, Jwt__Key, Runner__BaseUrl,
+# Runner__InternalKey, AiService__BaseUrl, AiService__InternalKey, RUNNER_INTERNAL_KEY)
+# are marked sync:false and must be filled in the Render dashboard — never commit them.
 
 services:
   - type: web
@@ -22,6 +23,9 @@ services:
         value: "true"
       - key: DatabaseProvider
         value: DefaultConnection
+      # Apply pending EF Core migrations automatically before seeding and serving traffic.
+      - key: Database__AutoMigrate
+        value: "true"
       # Format (see DEPLOYMENT.md §Connection string):
       # Host=...;Database=neondb;Username=...;Password=...;SslMode=Require;MaxPoolSize=20;MinPoolSize=2;ConnectionIdleLifetime=15;
       - key: ConnectionStrings__DefaultConnection
@@ -40,6 +44,11 @@ services:
       - key: Runner__BaseUrl
         sync: false
       - key: Runner__InternalKey
+        sync: false
+      # External codebac-ai RAG Tutor service (optional; tutor degrades gracefully to 503 if unset).
+      - key: AiService__BaseUrl
+        sync: false
+      - key: AiService__InternalKey
         sync: false
       - key: Seed__Curriculum
         value: "true"

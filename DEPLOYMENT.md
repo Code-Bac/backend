@@ -68,19 +68,42 @@ connection string for local development. Integration tests require
    |---|---|
    | `ConnectionStrings__DefaultConnection` | Neon pooled string from §1 |
    | `Jwt__Key` | 64+ random characters (`openssl rand -base64 48`) — must be **different** from the local dev key |
-   | `Runner__BaseUrl` | `https://<your-runner-host>` (sandboxed Python service) |
+   | `Runner__BaseUrl` | `https://codebac-runner.onrender.com` (sandboxed Python service) |
+   | `Runner__InternalKey` | Shared 32+ char secret matching `RUNNER_INTERNAL_KEY` on `codebac-runner` |
+   | `AiService__BaseUrl` | `https://<codebac-ai-host>` (external RAG Tutor service; optional — tutor degrades to `503` if unset) |
+   | `AiService__InternalKey` | Shared secret matching `codebac-ai`'s `X-Internal-Key` (optional) |
+   | `RUNNER_INTERNAL_KEY` (`codebac-runner`) | Same secret as `Runner__InternalKey` on `codebac-api` |
 
-4. Deploy. Render builds `Dockerfile` and probes `GET /health` (also exposed as
+4. Deploy. Render builds `Dockerfile` and `runner/Dockerfile` (both ship container
+   `HEALTHCHECK` probes on `/health`) and probes `GET /health` (also exposed as
    `/api/v1/health`).
-5. First boot runs `CurriculumSeeder` because `Seed__Curriculum=true`:
+5. First boot applies pending EF Core migrations automatically because
+   `Database__AutoMigrate=true` (opt-in; `false` by default in `appsettings.json`)
+   and then runs `CurriculumSeeder` because `Seed__Curriculum=true`:
    - creates the 13-unit / 39-lesson curriculum, 585 questions, 39 quizzes, 65 glossary
      terms and 4 milestone badges;
    - is idempotent — subsequent deploys/restarts skip the content by subject title.
-6. Verify:
+6. Verify with the automated post-deploy smoke test (health, runner health, Vercel
+   CORS preflight, optional registration, login, one lesson read, one code run):
 
    ```bash
-   curl -i https://<service>.onrender.com/health
-   # 200 {"status":"healthy",...}
+   BASE_URL=https://<service>.onrender.com \
+   RUNNER_URL=https://<runner>.onrender.com \
+   SMOKE_EMAIL=student@example.com \
+   SMOKE_PASSWORD='<confirmed-student-password>' \
+   SMOKE_TEST_REGISTER=1 \
+   ./scripts/smoke-test-deploy.sh
+   ```
+
+   PowerShell:
+
+   ```powershell
+   .\scripts\smoke-test-deploy.ps1 `
+     -BaseUrl https://<service>.onrender.com `
+     -RunnerUrl https://<runner>.onrender.com `
+     -Email student@example.com `
+     -Password '<confirmed-student-password>' `
+     -TestRegister
    ```
 
    Swagger is intentionally **Development-only** and will 404 in production.
@@ -299,6 +322,7 @@ docker build -t codebac-api .
 docker run --rm -p 8080:8080 \
   -e ConnectionStrings__DefaultConnection="<neon-pooled-string>" \
   -e Jwt__Key="<64+ random chars>" \
+  -e Database__AutoMigrate=true \
   -e Seed__Curriculum=true \
   codebac-api
 curl http://localhost:8080/health

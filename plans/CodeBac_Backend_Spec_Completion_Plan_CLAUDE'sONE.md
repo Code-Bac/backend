@@ -1557,7 +1557,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### H3 · Render deployment
 
-**Status:** [ ] Not started
+**Status:** [~] In progress — Render blueprint (`render.yaml`), opt-in `Database:AutoMigrate`, container `HEALTHCHECK`s, `DEPLOYMENT.md`, smoke scripts (`scripts/smoke-test-deploy.{sh,ps1}`), and Production Docker parity verified locally (2026-12-25); awaiting live Render dashboard deploy.
 
 **What to do:** Deploy the API and runner to Render in Frankfurt, configure secrets, set CORS for the Vercel frontend, and add health checks.
 

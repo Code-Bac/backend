@@ -35,4 +35,7 @@ COPY --from=build /app/publish .
 # Run as the built-in unprivileged runtime user (UID 1654 in aspnet:10.0-alpine).
 USER app
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1
+
 ENTRYPOINT ["dotnet", "CodeBac.WebApi.dll"]
