@@ -93,7 +93,7 @@ Write-Host "   Using lesson: $($lessonDetail.titleEn) ($($lessonDetail.id), exer
 
 Write-Host '==> 4. RAG Tutor - in-curriculum query'
 # Pure-ASCII JSON unicode escapes keep this script safe under Windows PowerShell 5.1 (no UTF-8 BOM required).
-$inScopeJson = '{"query":"\u0627\u0634\u0631\u062d \u0644\u064a \u0627\u0644\u0641\u0643\u0631\u0629 \u0627\u0644\u0623\u0633\u0627\u0633\u064a\u0629 \u0641\u064a \u0647\u0630\u0627 \u0627\u0644\u062f\u0631\u0633 \u0628\u0627\u062e\u062a\u0635\u0627\u0631.","lessonId":"' + $lessonDetail.id + '","language":"ar"}'
+$inScopeJson = '{"query":"\u0645\u0627 \u0627\u0644\u0641\u0631\u0642 \u0628\u064a\u0646 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a \u0648\u0627\u0644\u0645\u0639\u0644\u0648\u0645\u0627\u062a\u061f","language":"ar"}'
 $inScope = Invoke-RestMethod -Method Post -Uri "$base/api/v1/ai/tutor" `
     -Headers $studentHeaders -ContentType 'application/json; charset=utf-8' `
     -Body ([System.Text.Encoding]::UTF8.GetBytes($inScopeJson))
@@ -183,8 +183,8 @@ if (-not $SkipSummary -and ($AdminToken -or ($AdminEmail -and $AdminPassword))) 
     $adminHeaders = @{ Authorization = "Bearer $AdminToken"; Accept = 'application/json' }
     $summaryBody = @{
         lessonId        = $lessonDetail.id
-        startPage       = 1
-        endPage         = 2
+        startPage       = 5
+        endPage         = 7
         includeGlossary = $true
     } | ConvertTo-Json
     $summaryResp = Invoke-RestMethod -Method Post -Uri "$base/api/v1/admin/ai/generate-summary" `
