@@ -14,3 +14,17 @@ public record GeneratedQuestionsResponse(
     int RequestedCount,
     int RevisionsCreated,
     IReadOnlyList<Guid> RevisionIds);
+
+/// <summary>Body of <c>POST /api/v1/admin/ai/generate-summary</c>.</summary>
+public record GenerateSummaryRequest(
+    Guid LessonId,
+    int StartPage,
+    int EndPage,
+    string? PdfFile = null,
+    bool IncludeGlossary = false);
+
+/// <summary>Response of the admin AI lesson-summary generation endpoint.</summary>
+public record GeneratedSummaryResponse(
+    Guid LessonId,
+    Guid SummaryRevisionId,
+    IReadOnlyList<Guid> GlossaryRevisionIds);

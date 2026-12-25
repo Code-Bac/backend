@@ -14,6 +14,7 @@ public interface IAiService
     Task<CodeReviewResponseDto> ReviewCodeAsync(CodeReviewRequestDto request, CancellationToken ct = default);
     Task<HintResponseDto> GetHintAsync(HintRequestDto request, CancellationToken ct = default);
     Task<IReadOnlyList<GeneratedQuestionDto>> GenerateQuestionsAsync(GenerateQuestionsRequestDto request, CancellationToken ct = default);
+    Task<SummarizeLessonResponseDto> SummarizeLessonAsync(SummarizeLessonRequestDto request, CancellationToken ct = default);
     Task<IndexContentResponseDto> IndexContentAsync(IndexContentRequestDto request, CancellationToken ct = default);
     Task<AiHealthResponseDto> CheckHealthAsync(CancellationToken ct = default);
 }

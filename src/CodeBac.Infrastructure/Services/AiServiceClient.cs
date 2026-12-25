@@ -28,6 +28,12 @@ public class AiServiceClient : IAiService
     private const int MaxSuggestionWhyLength = 1000;
     private const int MaxSuggestionExampleLength = 1000;
     private const int MaxSyntaxErrorLength = 500;
+    private const int MaxSummaryLength = 16000;
+    private const int MaxMainPointsCount = 20;
+    private const int MaxMainPointLength = 500;
+    private const int MaxKeyConceptsCount = 30;
+    private const int MaxConceptTermLength = 200;
+    private const int MaxConceptDefinitionLength = 1000;
 
     private readonly HttpClient _http;
     private readonly IOptionsMonitor<AiServiceOptions> _options;
@@ -243,6 +249,72 @@ public class AiServiceClient : IAiService
         }
 
         return validated;
+    }
+
+    public async Task<SummarizeLessonResponseDto> SummarizeLessonAsync(
+        SummarizeLessonRequestDto request, CancellationToken ct = default)
+    {
+        if (!IsConfigured)
+        {
+            throw new ServiceUnavailableException(
+                "AI summary service is not configured.",
+                ErrorCodes.AiUnavailable,
+                new Dictionary<string, object?> { ["aiReason"] = "not_configured" });
+        }
+
+        var payload = await SendJsonAsync<SummarizeLessonHttpPayload>(
+            () => CreatePostRequest("/internal/summarize-pdf", request),
+            "AI lesson summary",
+            ErrorCodes.AiUnavailable,
+            ct);
+
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Summary))
+        {
+            throw new ServiceUnavailableException(
+                "AI summary service returned an empty summary.",
+                ErrorCodes.AiUnavailable);
+        }
+
+        var lessonTitle = Truncate(
+            string.IsNullOrWhiteSpace(payload.LessonTitle) ? request.LessonTitle : payload.LessonTitle,
+            MaxTitleLength);
+
+        var summary = Truncate(payload.Summary, MaxSummaryLength);
+
+        var mainPoints = (payload.MainPoints ?? [])
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Take(MaxMainPointsCount)
+            .Select(p => Truncate(p, MaxMainPointLength))
+            .ToList();
+
+        var keyConcepts = new List<SummaryConceptDto>();
+        var seenTerms = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in payload.KeyConcepts ?? [])
+        {
+            if (keyConcepts.Count >= MaxKeyConceptsCount)
+            {
+                break;
+            }
+
+            if (item is null ||
+                string.IsNullOrWhiteSpace(item.Term) ||
+                string.IsNullOrWhiteSpace(item.Definition))
+            {
+                continue;
+            }
+
+            var term = Truncate(item.Term, MaxConceptTermLength);
+            if (!seenTerms.Add(term))
+            {
+                continue;
+            }
+
+            keyConcepts.Add(new SummaryConceptDto(
+                term,
+                Truncate(item.Definition, MaxConceptDefinitionLength)));
+        }
+
+        return new SummarizeLessonResponseDto(lessonTitle, summary, mainPoints, keyConcepts);
     }
 
     public async Task<IndexContentResponseDto> IndexContentAsync(IndexContentRequestDto request, CancellationToken ct = default)
@@ -519,6 +591,16 @@ public class AiServiceClient : IAiService
         int? CorrectIndex,
         string? Explanation,
         string? QuestionType = null);
+
+    private sealed record SummaryConceptHttpPayload(
+        string? Term,
+        string? Definition);
+
+    private sealed record SummarizeLessonHttpPayload(
+        string? LessonTitle,
+        string? Summary,
+        IReadOnlyList<string?>? MainPoints,
+        IReadOnlyList<SummaryConceptHttpPayload?>? KeyConcepts);
 
     private sealed record GenerationPayload(IReadOnlyList<GeneratedQuestionHttpPayload?>? Questions);
 }

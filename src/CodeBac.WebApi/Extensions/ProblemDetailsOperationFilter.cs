@@ -39,6 +39,7 @@ public sealed class ProblemDetailsOperationFilter : IOperationFilter
         "api/v1/auth/confirm-email",
         "api/v1/ai/tutor",
         "api/v1/admin/ai/generate-questions",
+        "api/v1/admin/ai/generate-summary",
         "api/v1/community/posts"
     };
 
@@ -54,7 +55,8 @@ public sealed class ProblemDetailsOperationFilter : IOperationFilter
         "api/v1/exercises/{id}/submit",
         "api/v1/exercises/{id}/hints",
         "api/v1/ai/tutor",
-        "api/v1/admin/ai/generate-questions"
+        "api/v1/admin/ai/generate-questions",
+        "api/v1/admin/ai/generate-summary"
     };
 
     public void Apply(OpenApiOperation operation, OperationFilterContext context)

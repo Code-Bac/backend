@@ -85,5 +85,22 @@ public record IndexContentRequestDto(
 
 public record IndexContentResponseDto(int ChunksIndexed);
 
+/// <summary>Request payload for <c>POST /internal/summarize-pdf</c>.</summary>
+public record SummarizeLessonRequestDto(
+    string Unit,
+    string LessonTitle,
+    int StartPage,
+    int EndPage,
+    string? Subject = null,
+    string? PdfFile = null);
+
+public record SummaryConceptDto(string Term, string Definition);
+
+public record SummarizeLessonResponseDto(
+    string LessonTitle,
+    string Summary,
+    IReadOnlyList<string> MainPoints,
+    IReadOnlyList<SummaryConceptDto> KeyConcepts);
+
 public record AiHealthResponseDto(bool Ok);
 

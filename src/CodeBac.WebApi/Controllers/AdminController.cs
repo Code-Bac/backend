@@ -309,4 +309,179 @@ public partial class AdminController : ControllerBase
             revisionIds.Count,
             revisionIds));
     }
+
+    // POST /api/v1/admin/ai/generate-summary
+    // Dispatches textbook PDF summarization to summary_AI via the AI gateway and stores
+    // the resulting lesson summary (plus optional glossary concepts) as pending_review revisions.
+    [HttpPost("ai/generate-summary")]
+    [Authorize(Roles = "admin")]
+    [EnableRateLimiting("ai")]
+    public async Task<ActionResult<GeneratedSummaryResponse>> GenerateSummary(
+        [FromBody] GenerateSummaryRequest request, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (request.StartPage < 1)
+        {
+            errors["startPage"] = ["startPage must be at least 1."];
+        }
+        if (request.EndPage < request.StartPage)
+        {
+            errors["endPage"] = ["endPage must be greater than or equal to startPage."];
+        }
+        else if (request.EndPage - request.StartPage > 100)
+        {
+            errors["endPage"] = ["Page range must not exceed 100 pages."];
+        }
+
+        string? cleanPdfFile = null;
+        if (!string.IsNullOrWhiteSpace(request.PdfFile))
+        {
+            var trimmed = request.PdfFile.Trim();
+            if (trimmed.Contains('/') || trimmed.Contains('\\') || trimmed.Contains("..", StringComparison.Ordinal) ||
+                trimmed.Contains(':') || trimmed.Contains('\0'))
+            {
+                errors["pdfFile"] = ["pdfFile must be a plain filename without path separators, drive letters, null bytes, or traversal."];
+            }
+            else
+            {
+                cleanPdfFile = trimmed;
+            }
+        }
+
+        if (errors.Count > 0)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                errors,
+                ErrorCodes.ValidationError);
+        }
+
+        var lesson = await _db.Lessons
+            .AsNoTracking()
+            .WhereActive()
+            .Where(l => l.Id == request.LessonId)
+            .Select(l => new
+            {
+                l.Id,
+                l.TitleAr,
+                UnitTitleAr = l.Unit.TitleAr,
+                SubjectTitleAr = l.Unit.Subject.TitleAr
+            })
+            .FirstOrDefaultAsync(ct);
+
+        if (lesson is null)
+        {
+            throw new NotFoundException("Lesson", request.LessonId);
+        }
+
+        var summaryResult = await _aiService.SummarizeLessonAsync(
+            new SummarizeLessonRequestDto(
+                Unit: lesson.UnitTitleAr,
+                LessonTitle: lesson.TitleAr,
+                StartPage: request.StartPage,
+                EndPage: request.EndPage,
+                Subject: lesson.SubjectTitleAr,
+                PdfFile: cleanPdfFile),
+            ct);
+
+        var adminId = _currentUser.UserId;
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+        var summaryDescriptor = _registry.Resolve("summary");
+        var markdownContent = FormatSummaryMarkdown(summaryResult);
+        var summarySnapshot = JsonSerializer.Serialize(new
+        {
+            lessonId = request.LessonId,
+            scope = "Lesson",
+            content = markdownContent
+        }, SnapshotOptions);
+
+        summaryDescriptor.ValidateSnapshot(summarySnapshot, isCreate: true);
+
+        var summaryRevision = new ContentRevision
+        {
+            EntityType = summaryDescriptor.CanonicalType,
+            EntityId = null,
+            RevisionNumber = 1,
+            ContentSnapshot = summarySnapshot,
+            AuthorId = adminId,
+            Status = RevisionStatus.PendingReview,
+            CreatedAt = now
+        };
+
+        var revisionsToAdd = new List<ContentRevision> { summaryRevision };
+        var glossaryRevisionIds = new List<Guid>();
+
+        if (request.IncludeGlossary && summaryResult.KeyConcepts.Count > 0)
+        {
+            var glossaryDescriptor = _registry.Resolve("glossary");
+            foreach (var concept in summaryResult.KeyConcepts)
+            {
+                var glossarySnapshot = JsonSerializer.Serialize(new
+                {
+                    termAr = concept.Term,
+                    termEn = concept.Term,
+                    definitionAr = concept.Definition,
+                    definitionEn = concept.Definition,
+                    lessonIds = new[] { request.LessonId }
+                }, SnapshotOptions);
+
+                glossaryDescriptor.ValidateSnapshot(glossarySnapshot, isCreate: true);
+
+                var glossaryRevision = new ContentRevision
+                {
+                    EntityType = glossaryDescriptor.CanonicalType,
+                    EntityId = null,
+                    RevisionNumber = 1,
+                    ContentSnapshot = glossarySnapshot,
+                    AuthorId = adminId,
+                    Status = RevisionStatus.PendingReview,
+                    CreatedAt = now
+                };
+                revisionsToAdd.Add(glossaryRevision);
+                glossaryRevisionIds.Add(glossaryRevision.Id);
+            }
+        }
+
+        _db.ContentRevisions.AddRange(revisionsToAdd);
+
+        _db.AuditLogs.Add(new AuditLog
+        {
+            UserId = adminId,
+            Action = "AI_SUMMARY_GENERATED",
+            Details = JsonSerializer.Serialize(new
+            {
+                lessonId = request.LessonId,
+                startPage = request.StartPage,
+                endPage = request.EndPage,
+                summaryRevisionId = summaryRevision.Id,
+                glossaryRevisionIds,
+                correlationId = CorrelationContext.Current
+            }, SnapshotOptions),
+            CreatedAt = now
+        });
+
+        await _db.SaveChangesAsync(ct);
+
+        _logger.LogInformation(
+            "Admin action {Action}: AI generated summary revision {SummaryRevisionId} and {GlossaryCount} glossary revision(s) for lesson {LessonId} by admin {AdminId}.",
+            "AI_SUMMARY_GENERATED", summaryRevision.Id, glossaryRevisionIds.Count, request.LessonId, adminId);
+
+        return Ok(new GeneratedSummaryResponse(
+            request.LessonId,
+            summaryRevision.Id,
+            glossaryRevisionIds));
+    }
+
+    private static string FormatSummaryMarkdown(SummarizeLessonResponseDto result)
+    {
+        var baseSummary = result.Summary.Trim();
+        if (result.MainPoints.Count == 0)
+        {
+            return baseSummary;
+        }
+
+        var bullets = string.Join('\n', result.MainPoints.Select(p => $"- {p}"));
+        return $"{baseSummary}\n\n### النقاط الرئيسية\n{bullets}";
+    }
 }

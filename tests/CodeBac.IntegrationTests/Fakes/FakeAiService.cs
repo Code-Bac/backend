@@ -12,6 +12,7 @@ public sealed class FakeAiService : IAiService
     public bool ForceOutOfScope { get; set; }
     public bool ForceHintFailure { get; set; }
     public bool ForceCodeReviewFailure { get; set; }
+    public bool ForceSummaryFailure { get; set; }
     public IReadOnlyList<GeneratedQuestionDto>? GeneratedQuestionsOverride { get; set; }
     public HintResponseDto? HintResponseOverride { get; set; }
     public HintRequestDto? LastHintRequest { get; private set; }
@@ -100,6 +101,21 @@ public sealed class FakeAiService : IAiService
         ];
 
         return Task.FromResult(drafts);
+    }
+
+    public Task<SummarizeLessonResponseDto> SummarizeLessonAsync(
+        SummarizeLessonRequestDto request, CancellationToken ct = default)
+    {
+        if (ForceSummaryFailure)
+        {
+            throw new ServiceUnavailableException("Forced summary failure.", ErrorCodes.AiUnavailable);
+        }
+
+        return Task.FromResult(new SummarizeLessonResponseDto(
+            request.LessonTitle,
+            "ملخص تجريبي للدرس.",
+            ["نقطة رئيسية 1", "نقطة رئيسية 2"],
+            [new SummaryConceptDto("خوارزمية", "مجموعة من الخطوات المرتبة لحل مشكلة.")]));
     }
 
     public Task<IndexContentResponseDto> IndexContentAsync(IndexContentRequestDto request, CancellationToken ct = default) =>

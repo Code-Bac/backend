@@ -136,6 +136,7 @@ public class OpenApiContractTests : IClassFixture<TestWebApplicationFactory>
         ("POST", "/api/v1/admin/content/{type}/{id}/restore"),
         ("GET", "/api/v1/admin/audit-log"),
         ("POST", "/api/v1/admin/ai/generate-questions"),
+        ("POST", "/api/v1/admin/ai/generate-summary"),
 
         // Review
         ("GET", "/api/v1/review/revisions"),
@@ -455,7 +456,8 @@ public class OpenApiContractTests : IClassFixture<TestWebApplicationFactory>
             ("POST", "/api/v1/code/run"),
             ("POST", "/api/v1/exercises/{id}/submit"),
             ("POST", "/api/v1/ai/tutor"),
-            ("POST", "/api/v1/admin/ai/generate-questions")
+            ("POST", "/api/v1/admin/ai/generate-questions"),
+            ("POST", "/api/v1/admin/ai/generate-summary")
         })
         {
             paths.GetProperty(path).GetProperty(method.ToLowerInvariant())

@@ -25,8 +25,10 @@ public sealed class FakeAiHandler : HttpMessageHandler
     public bool ForceOutOfScope { get; set; }
     public bool ForceHintFailure { get; set; }
     public bool ForceCodeReviewFailure { get; set; }
+    public bool ForceSummaryFailure { get; set; }
     public bool SimulateTimeout { get; set; }
     public string? RawGenerateQuestionsResponseOverride { get; set; }
+    public string? RawSummaryResponseOverride { get; set; }
     public string? RawTutorAnswerOverride { get; set; }
     public CodeReviewResponseDto? CodeReviewResponseOverride { get; set; }
     public HintResponseDto? HintResponseOverride { get; set; }
@@ -90,6 +92,21 @@ public sealed class FakeAiHandler : HttpMessageHandler
                         "Python uses if/elif/else for conditional branches.")
                 }
             }),
+            ("POST", "/internal/summarize-pdf") => ForceSummaryFailure
+                ? ErrorResponse(HttpStatusCode.ServiceUnavailable, ErrorCodes.AiUnavailable, "Forced summary failure.")
+                : RawSummaryResponseOverride is not null
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(RawSummaryResponseOverride, Encoding.UTF8, "application/json")
+                    }
+                    : JsonResponse(HttpStatusCode.OK, new SummarizeLessonResponseDto(
+                        "التشفير وأمن المعلومات",
+                        "يتناول هذا الدرس أساسيات التشفير لحماية البيانات أثناء النقل والتخزين.",
+                        ["التشفير المتماثل يستخدم مفتاحًا واحدًا", "التشفير غير المتماثل يستخدم مفتاحين"],
+                        [
+                            new SummaryConceptDto("التشفير المتماثل", "طريقة تشفير تستخدم نفس المفتاح للتشفير وفك التشفير."),
+                            new SummaryConceptDto("المفتاح العام", "مفتاح يُشارك مع الجميع لتشفير الرسائل.")
+                        ])),
             ("POST", "/internal/index") => JsonResponse(HttpStatusCode.OK, new IndexContentResponseDto(3)),
             ("GET", "/internal/health") => JsonResponse(HttpStatusCode.OK, new AiHealthResponseDto(true)),
             _ => ErrorResponse(HttpStatusCode.NotFound, ErrorCodes.ResourceNotFound, $"Unknown fake AI route: {path}")
