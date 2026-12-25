@@ -139,6 +139,7 @@ public class UsersController : ControllerBase
 
     // PUT /api/v1/users/profile
     [HttpPut("profile")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request, CancellationToken ct)
     {
         var userId = CurrentUserId;
@@ -251,6 +252,7 @@ public class UsersController : ControllerBase
     // Idempotent: a repeat call on an already-anonymized account returns 204.
     [HttpDelete("me")]
     [Authorize(Roles = "student")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DeleteMe(CancellationToken ct)
     {
         var studentId = CurrentUserId;

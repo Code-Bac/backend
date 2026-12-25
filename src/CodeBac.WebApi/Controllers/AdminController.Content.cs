@@ -152,6 +152,7 @@ public partial class AdminController
     // Validates the snapshot and creates a revision only (EntityId = null); no live row is created before approval.
     [HttpPost("content/{type}")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(typeof(RevisionSummaryDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<RevisionSummaryDto>> CreateAdminContent(
         string type,
         [FromBody] JsonElement body,
@@ -190,6 +191,7 @@ public partial class AdminController
     // Validates the update snapshot against an active target entity and stores a revision only; live row stays unchanged until approval.
     [HttpPut("content/{type}/{id:guid}")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(typeof(RevisionSummaryDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<RevisionSummaryDto>> UpdateAdminContent(
         string type,
         Guid id,
@@ -241,6 +243,7 @@ public partial class AdminController
     // Idempotent soft delete under advisory lock + transaction so concurrent calls preserve original metadata and audit once.
     [HttpDelete("content/{type}/{id:guid}")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SoftDeleteAdminContent(
         string type,
         Guid id,
@@ -292,6 +295,7 @@ public partial class AdminController
     // Idempotent restore under advisory lock + transaction so concurrent restores emit at most one audit entry.
     [HttpPost("content/{type}/{id:guid}/restore")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> RestoreAdminContent(
         string type,
         Guid id,

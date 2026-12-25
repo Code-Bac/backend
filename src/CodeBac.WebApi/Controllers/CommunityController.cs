@@ -147,6 +147,7 @@ public class CommunityController : ControllerBase
     [HttpPost("posts")]
     [Authorize(Roles = "student")]
     [EnableRateLimiting("community-write")]
+    [ProducesResponseType(typeof(PostDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<PostDto>> CreatePost(
         [FromBody] CreatePostRequest request,
         CancellationToken ct)
@@ -198,6 +199,7 @@ public class CommunityController : ControllerBase
     [HttpPost("posts/{id:guid}/answers")]
     [Authorize(Roles = "student")]
     [EnableRateLimiting("community-write")]
+    [ProducesResponseType(typeof(AnswerDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<AnswerDto>> CreateAnswer(
         Guid id,
         [FromBody] CreateAnswerRequest request,
@@ -303,6 +305,7 @@ public class CommunityController : ControllerBase
     // DELETE /api/v1/community/answers/{id}
     [HttpDelete("answers/{id:guid}")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DeleteAnswer(Guid id, CancellationToken ct = default)
     {
         var adminId = _currentUser.UserId;

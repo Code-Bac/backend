@@ -117,6 +117,7 @@ public partial class AdminController : ControllerBase
     // PATCH /api/v1/admin/users/{id}/status (legacy alias)
     [HttpPatch("users/{id:guid}/status")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> UpdateUserStatus(Guid id, [FromBody] UpdateUserStatusRequest request, CancellationToken ct) =>
         SetUserActiveStateAsync(
             id,
@@ -128,6 +129,7 @@ public partial class AdminController : ControllerBase
     // DELETE /api/v1/admin/community/posts/{id}
     [HttpDelete("community/posts/{id:guid}")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> DeleteCommunityPost(Guid id, CancellationToken ct)
     {
         var adminId = _currentUser.UserId;

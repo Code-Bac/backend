@@ -295,7 +295,10 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddSwaggerServices(this IServiceCollection services)
     {
         services.AddEndpointsApiExplorer();
-        services.AddSwaggerGen();
+        services.AddSwaggerGen(options =>
+        {
+            options.OperationFilter<ProblemDetailsOperationFilter>();
+        });
 
         return services;
     }

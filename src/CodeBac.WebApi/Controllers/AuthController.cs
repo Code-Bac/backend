@@ -54,6 +54,7 @@ public class AuthController : ControllerBase
 
     // POST /api/v1/auth/register/student
     [HttpPost("register/student")]
+    [ProducesResponseType(StatusCodes.Status201Created)]
     public async Task<IActionResult> RegisterStudent([FromBody] StudentRegisterDto dto, CancellationToken ct)
     {
         ValidatePasswordConfirmation(dto.Password, dto.ConfirmPassword);
@@ -116,6 +117,7 @@ public class AuthController : ControllerBase
     // POST /api/v1/auth/register/parent
     [ServiceFilter(typeof(ParentLinkingRateLimitFilter))]
     [HttpPost("register/parent")]
+    [ProducesResponseType(StatusCodes.Status201Created)]
     public async Task<IActionResult> RegisterParent([FromBody] ParentRegisterDto dto, CancellationToken ct)
     {
         ValidatePasswordConfirmation(dto.Password, dto.ConfirmPassword);
@@ -179,6 +181,7 @@ public class AuthController : ControllerBase
     [EnableRateLimiting("auth-resend")] // anti email-bombing (closes the Task 2.6 TODO)
     [HttpPost("resend-verification")]
     [HttpPost("resend-confirmation")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ResendVerification([FromBody] ResendConfirmationDto dto, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(dto.Email))
@@ -402,6 +405,7 @@ public class AuthController : ControllerBase
 
     // POST /api/v1/auth/logout
     [HttpPost("logout")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         Guid? loggedOutUserId = null;
@@ -458,6 +462,7 @@ public class AuthController : ControllerBase
     // POST /api/v1/auth/change-password
     [Authorize]
     [HttpPost("change-password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken ct)
     {
         if (dto.ConfirmPassword is not null)
@@ -502,6 +507,7 @@ public class AuthController : ControllerBase
     // POST /api/v1/auth/forgot-password
     [EnableRateLimiting("auth-ip")]
     [HttpPost("forgot-password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto, CancellationToken ct)
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);
@@ -517,6 +523,7 @@ public class AuthController : ControllerBase
 
     // POST /api/v1/auth/reset-password
     [HttpPost("reset-password")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto dto, CancellationToken ct)
     {
         var appUser = await _userManager.FindByEmailAsync(dto.Email);

@@ -106,6 +106,7 @@ public class ReviewController : ControllerBase
 
     // POST /api/v1/review/revisions/{id}/approve
     [HttpPost("revisions/{id:guid}/approve")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ApproveRevision(Guid id, [FromBody] ApproveRevisionRequest? request, CancellationToken ct)
     {
         var reviewerId = RequireReviewer();
@@ -195,6 +196,7 @@ public class ReviewController : ControllerBase
 
     // POST /api/v1/review/revisions/{id}/request-changes
     [HttpPost("revisions/{id:guid}/request-changes")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> RequestChanges(
         Guid id,
         [FromBody] RejectRevisionRequest? request,
@@ -209,6 +211,7 @@ public class ReviewController : ControllerBase
 
     // POST /api/v1/review/revisions/{id}/reject (legacy alias)
     [HttpPost("revisions/{id:guid}/reject")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> RejectRevision(
         Guid id,
         [FromBody] RejectRevisionRequest? request,

@@ -114,18 +114,21 @@ public partial class AdminController
     // POST /api/v1/admin/users/{id}/suspend
     [HttpPost("users/{id:guid}/suspend")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> SuspendUser(Guid id, CancellationToken ct = default) =>
         SetUserActiveStateAsync(id, isActive: false, "USER_SUSPENDED", ErrorCodes.ValidationError, ct);
 
     // POST /api/v1/admin/users/{id}/ban
     [HttpPost("users/{id:guid}/ban")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> BanUser(Guid id, CancellationToken ct = default) =>
         SetUserActiveStateAsync(id, isActive: false, "USER_BANNED", ErrorCodes.ValidationError, ct);
 
     // POST /api/v1/admin/users/{id}/reactivate
     [HttpPost("users/{id:guid}/reactivate")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public Task<IActionResult> ReactivateUser(Guid id, CancellationToken ct = default) =>
         SetUserActiveStateAsync(id, isActive: true, "USER_REACTIVATED", ErrorCodes.ValidationError, ct);
 
@@ -226,6 +229,7 @@ public partial class AdminController
     // POST /api/v1/admin/reviewers
     [HttpPost("reviewers")]
     [Authorize(Roles = "admin")]
+    [ProducesResponseType(typeof(ReviewerAccountDto), StatusCodes.Status201Created)]
     public async Task<ActionResult<ReviewerAccountDto>> CreateReviewer(
         [FromBody] CreateReviewerRequest request,
         CancellationToken ct = default)

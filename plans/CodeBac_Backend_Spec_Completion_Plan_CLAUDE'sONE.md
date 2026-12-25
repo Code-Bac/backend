@@ -1505,7 +1505,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### G4 · OpenAPI and traceability sync
 
-**Status:** [ ] Not started
+**Status:** [x] Done
 
 **What to do:** Regenerate `artifacts/openapi.json`, update the §15/§26 mapping and this plan's status, and contract-test the generated document against the endpoint matrix.
 
@@ -1611,84 +1611,86 @@ Legend: ✅ implemented · ⚠️ renamed or partial · ❌ missing · **Task** 
 
 | Module | Endpoint | Status | Task |
 |---|---|---|---|
-| Auth | `POST /auth/register/student` | ⚠️ no `confirmPassword` | A4 |
-| Auth | `POST /auth/register/parent` | ⚠️ no `confirmPassword` | A4 |
-| Auth | `POST /auth/verify-email` | ⚠️ GET alias | A4 |
-| Auth | `POST /auth/resend-verification` | ⚠️ `/resend-confirmation` | A4 |
-| Auth | `POST /auth/login` | ✅ shape ⚠️ | A4 |
+| Auth | `POST /auth/register/student` | ✅ | A4 |
+| Auth | `POST /auth/register/parent` | ✅ | A4 |
+| Auth | `POST /auth/verify-email` | ✅ (plus GET `/confirm-email` alias) | A4 |
+| Auth | `POST /auth/resend-verification` | ✅ (plus `/resend-confirmation` alias) | A4 |
+| Auth | `POST /auth/login` | ✅ | A4 |
 | Auth | `POST /auth/refresh` | ✅ | — |
 | Auth | `POST /auth/logout` | ✅ | — |
 | Auth | `POST /auth/forgot-password` | ✅ | — |
 | Auth | `POST /auth/reset-password` | ✅ | — |
-| Auth | `POST /auth/change-password` | ❌ | A4 |
+| Auth | `POST /auth/change-password` | ✅ | A4 |
 | Auth | `GET /auth/google` | ❌ | **Deferred `DEF-1`** |
-| Users | `GET /users/me` | ⚠️ student-only | A5 |
-| Users | `PUT /users/profile` | ⚠️ student-only | A5 |
-| Users | `GET /users/me/linking-code` | ✅ | — |
+| Users | `GET /users/me` | ✅ | A5 |
+| Users | `GET /users/me/dashboard` | ✅ | — |
+| Users | `PUT /users/profile` | ✅ | A5 |
+| Users | `GET /users/me/linking-code` | ✅ (plus `POST .../regenerate`) | B7 |
 | Users | `DELETE /users/me` | ✅ | — |
 | Curriculum | `GET /subjects` | ✅ | — |
 | Curriculum | `GET /subjects/{id}/units` | ✅ | — |
 | Lessons | `GET /lessons/{id}` | ✅ | — |
 | Lessons | `PATCH /lessons/{id}/progress` | ✅ | B2 |
-| Lessons | `GET /lessons/{id}/summary` | ❌ | C3 |
-| Glossary | `GET /glossary?search=&lessonId=` | ⚠️ no `lessonId` | C4 |
-| Glossary | `GET /glossary/{id}` | ❌ | C4 |
-| Exercises | `GET /exercises/{id}` | ⚠️ no status or hints | B1, B5 |
-| Code | `POST /code/run` | ✅ | — |
-| Code | `GET /code/languages` | ⚠️ hardcoded | A6 |
+| Lessons | `GET /lessons/{id}/summary` | ✅ | C3 |
+| Glossary | `GET /glossary?search=&lessonId=` | ✅ | C4 |
+| Glossary | `GET /glossary/{id}` | ✅ | C4 |
+| Exercises | `GET /exercises/{id}` | ✅ | B1, B5 |
+| Code | `POST /code/run` | ✅ | F1 |
+| Code | `GET /code/languages` | ✅ | A6 |
 | Exercises | `POST /exercises/{id}/submit` | ✅ | B1, B2 |
-| Exercises | `GET /exercises/{id}/submissions` | ❌ | C1 |
-| Exercises | `POST /exercises/{id}/hints` | ⚠️ not AI | B5 |
-| Exercises | `GET /exercises/{id}/solution` | ✅ extra | — |
-| Quizzes | `GET /quizzes?lessonId=&unitId=` | ❌ | C5 |
+| Exercises | `GET /exercises/{id}/submissions` | ✅ (plus `.../{submissionId}`) | C1 |
+| Exercises | `POST /exercises/{id}/hints` | ✅ | B5 |
+| Exercises | `GET /exercises/{id}/solution` | ✅ | B1 |
+| Quizzes | `GET /quizzes?lessonId=&unitId=` | ✅ | C5 |
 | Quizzes | `GET /quizzes/{id}` | ✅ | — |
-| Quizzes | `POST /quizzes/{id}/attempts` | ⚠️ `/start` | C5 |
-| Quizzes | `PUT .../attempts/{id}/answers` | ❌ | C6 |
-| Quizzes | `POST .../attempts/{id}/submit` | ✅ policy ⚠️ | B3 |
+| Quizzes | `POST /quizzes/{id}/attempts` | ✅ (plus `/start` alias) | C5 |
+| Quizzes | `PUT .../attempts/{id}/answers` | ✅ | C6 |
+| Quizzes | `POST .../attempts/{id}/submit` | ✅ | B3 |
 | Quizzes | `GET .../attempts/{id}` | ✅ | — |
 | Mock exams | `GET /mock-exams` | ✅ | — |
-| Mock exams | `GET /mock-exams/{id}` | ❌ | C7 |
-| Mock exams | `POST /mock-exams/{id}/attempts` | ⚠️ `/start` | C7 |
+| Mock exams | `GET /mock-exams/{id}` | ✅ | C7 |
+| Mock exams | `POST /mock-exams/{id}/attempts` | ✅ (plus `/start` alias) | C7 |
 | Mock exams | `POST .../attempts/{id}/submit` | ✅ | B3 |
 | Mock exams | `GET .../attempts/{id}` | ✅ | — |
-| Progress | `GET /progress/overview` | ⚠️ `/summary` | C14 |
-| Progress | `GET /progress/weak-topics` | ✅ | B3 |
-| Progress | `GET /recommendations` | ❌ | C9, D1 |
-| AI | `POST /ai/tutor` | ⚠️ contract depth | D2 |
-| AI | `GET /ai/tutor/history` | ❌ | C8 |
-| AI | `GET .../submissions/{id}/review` | ❌ | C2, D4 |
-| Gamification | `GET /gamification/me` | ❌ | C10 |
-| Gamification | `GET /gamification/points-history` | ⚠️ `/points` | C10 |
+| Progress | `GET /progress/overview` | ✅ (plus `/summary` alias) | C14 |
+| Progress | `GET /progress/weak-topics` | ✅ | B3, D1 |
+| Progress | `GET /recommendations` | ✅ | C9, D1 |
+| AI | `POST /ai/tutor` | ✅ (tutor + solver modes) | D2, D6 |
+| AI | `GET /ai/tutor/history` | ✅ | C8 |
+| AI | `GET .../submissions/{id}/review` | ✅ | C2, D4 |
+| Gamification | `GET /gamification/me` | ✅ | C10 |
+| Gamification | `GET /gamification/points-history` | ✅ (plus `/points` alias) | C10 |
 | Gamification | `GET /gamification/badges` | ✅ | — |
-| Gamification | `GET /gamification/leaderboard?board=` | ⚠️ `type`, no own rank | B8, C10 |
+| Gamification | `GET /gamification/leaderboard?board=` | ✅ (`?type=alltime\|weekly`, with caller rank) | B8, C10 |
 | Community | `GET /community/posts` | ✅ | — |
 | Community | `POST /community/posts` | ✅ | — |
-| Community | `GET /community/posts/{id}` | ❌ | C11 |
+| Community | `GET /community/posts/{id}` | ✅ | C11 |
 | Community | `POST /community/posts/{id}/answers` | ✅ | — |
-| Community | `DELETE /community/posts/{id}` | ✅ admin route | — |
-| Community | `DELETE /community/answers/{id}` | ❌ | C12 |
-| Parent | `GET /parent/students` | ✅ | — |
-| Parent | `GET /parent/students/{id}/dashboard` | ⚠️ `/progress` | C15 |
-| Admin | `GET /admin/users` | ✅ no role filter | A6, E14 |
-| Admin | `POST /admin/users/{id}/suspend`, `.../ban`, `.../reactivate` | ⚠️ single PATCH | E14 |
-| Admin | `POST /admin/users/{id}/promote-reviewer` | ❌ | E14 |
-| Admin | `POST /admin/reviewers` | ❌ | E14 |
-| Admin | `GET /admin/content/{type}` | ❌ | E5 |
-| Admin | `POST /admin/content/{type}` | ❌ | E6 |
-| Admin | `PUT /admin/content/{type}/{id}` | ❌ | E7 |
-| Admin | `POST /admin/revisions/{id}/submit` | ❌ | E10 |
-| Admin | `PUT /admin/revisions/{id}` | ❌ | E12 |
-| Admin | `DELETE /admin/content/{type}/{id}` | ❌ | E8 |
-| Admin | `POST /admin/content/{type}/{id}/restore` | ❌ | E9 |
-| Admin | `GET /admin/audit-log` | ❌ | E13 |
-| Admin | `POST /admin/ai/generate-questions` | ✅ null revision ⚠️ | D5, E11a |
-| Review | `GET /review/revisions?status=pending` | ✅ | — |
-| Review | `GET /review/revisions/{id}` | ⚠️ no diff | E11a, E11b |
-| Review | `POST /review/revisions/{id}/approve` | ⚠️ three types only | E11a, E11b |
-| Review | `POST /review/revisions/{id}/request-changes` | ⚠️ `/reject` | E12 |
-| Search | `GET /search?q=` (FR-SRCH-001) | ❌ | C13 |
+| Community | `PATCH /community/answers/{id}/best` | ✅ | F4 |
+| Community | `DELETE /admin/community/posts/{id}` | ✅ | E13 |
+| Community | `DELETE /community/answers/{id}` | ✅ | C12 |
+| Parent | `GET /parent/students` | ✅ (plus `POST /parent/link`) | B7 |
+| Parent | `GET /parent/students/{id}/dashboard` | ✅ (plus `.../progress` alias) | C15 |
+| Admin | `GET /admin/users` | ✅ (with role & search filters) | A6, E14 |
+| Admin | `POST /admin/users/{id}/suspend`, `.../ban`, `.../reactivate` | ✅ (plus `PATCH .../status` alias) | E14 |
+| Admin | `POST /admin/users/{id}/promote-reviewer` | ✅ | E14 |
+| Admin | `POST /admin/reviewers` | ✅ | E14 |
+| Admin | `GET /admin/content/{type}` | ✅ | E5 |
+| Admin | `POST /admin/content/{type}` | ✅ | E6 |
+| Admin | `PUT /admin/content/{type}/{id}` | ✅ | E7 |
+| Admin | `POST /admin/revisions/{id}/submit` | ✅ | E10 |
+| Admin | `PUT /admin/revisions/{id}` | ✅ | E12 |
+| Admin | `DELETE /admin/content/{type}/{id}` | ✅ | E8 |
+| Admin | `POST /admin/content/{type}/{id}/restore` | ✅ | E9 |
+| Admin | `GET /admin/audit-log` | ✅ | E13 |
+| Admin | `POST /admin/ai/generate-questions` | ✅ | D5, E11a |
+| Review | `GET /review/revisions?status=pending` | ✅ | E11 |
+| Review | `GET /review/revisions/{id}` | ✅ (with diff) | E11a, E11b |
+| Review | `POST /review/revisions/{id}/approve` | ✅ (all 10 content types) | E11a, E11b |
+| Review | `POST /review/revisions/{id}/request-changes` | ✅ (plus `/reject` alias) | E12 |
+| Search | `GET /search?q=` (FR-SRCH-001) | ✅ | C13 |
 
-**Cross-cutting rules:** ownership mismatch returns 404; unpublished or soft-deleted content returns `CONTENT_NOT_PUBLISHED` or 404; pagination caps come from A6; the correlation header is always present; route aliases keep old paths working.
+**Cross-cutting rules:** ownership mismatch returns 404; unpublished or soft-deleted content returns `CONTENT_NOT_PUBLISHED` or 404; pagination caps come from A6; the correlation header is always present; route aliases keep old paths working; synchronized artifact at `artifacts/openapi.json` and `artifacts/traceability-matrix.md`.
 
 ---
 
@@ -1700,60 +1702,60 @@ Status: **Done** · **Partial** · **Missing** · **FE** (frontend-owned) · **N
 
 | ID | Requirement | Status | Task(s) |
 |---|---|---|---|
-| FR-AUTH-001 | Student/parent registration | Partial | A4 |
-| FR-AUTH-002 | Auth and session establishment | Partial | A4 |
+| FR-AUTH-001 | Student/parent registration | Done | A4 |
+| FR-AUTH-002 | Auth and session establishment | Done | A4 |
 | FR-AUTH-003 | Logout and session revocation | Done | — |
-| FR-AUTH-004 | Profile management (leaderboard default true) | Partial | A4, A5, B8 |
-| FR-AUTH-005 | Role identification and RBAC | Done | G2 |
-| FR-AUTH-006 | Password reset | Done | A4 (change-password) |
+| FR-AUTH-004 | Profile management (leaderboard default true) | Done | A4, A5, B8 |
+| FR-AUTH-005 | Role identification and RBAC | Done | A5, G2 |
+| FR-AUTH-006 | Password reset & change | Done | A4 |
 | FR-CURR-001 | Curriculum structure | Done | — |
 | FR-CURR-002 | Lesson navigation | Done | — |
 | FR-CURR-003 | Progress visualization | Done | — |
-| FR-CURR-004 | Textbook and syllabus alignment | Missing | A2a, H2 |
-| FR-LESS-001 | Multimodal lesson content | Partial (FE render) | C3 |
+| FR-CURR-004 | Textbook and syllabus alignment | Partial (schema done; DTOs in H2) | A2a (Done), H2 |
+| FR-LESS-001 | Multimodal lesson content | Partial (FE render; backend API Done) | C3 |
 | FR-LESS-002 | Video embeds | Done | — |
 | FR-LESS-003 | Lesson progress tracking | Done | — |
 | FR-LESS-004 | Manual completion and 10 points | Done | B9 |
-| FR-LESS-005 | Exercise-gated completion (Solved or Attempted) | Partial | B1, B2 |
+| FR-LESS-005 | Exercise-gated completion (Solved or Attempted) | Done | B1, B2 |
 | FR-GLOS-001 | In-lesson glossary | Done | — |
 | FR-GLOS-002 | Bilingual definitions | Done | — |
-| FR-GLOS-003 | Searchable glossary | Partial | C4 |
+| FR-GLOS-003 | Searchable glossary | Done | C4 |
 | FR-CODE-001 | In-browser editor | FE | — |
-| FR-CODE-002 | Starter code and reset | Partial (FE reset) | — |
+| FR-CODE-002 | Starter code and reset | Partial (FE reset; backend starter Done) | — |
 | FR-CODE-003 | Code execution and output | Done | F1 |
-| FR-CODE-004 | Multi-language extensibility | Partial | F5, C |
-| FR-EXER-001 | Problem and specification display | Partial | B1 |
+| FR-CODE-004 | Multi-language extensibility | Done | A6, F5 |
+| FR-EXER-001 | Problem and specification display | Done | B1 |
 | FR-EXER-002 | Automated test evaluation | Done | — |
-| FR-EXER-003 | Five-submission and status behaviour | Partial | B1 |
-| FR-EXER-004 | Solution unlock | Done | — |
-| FR-EXER-005 | Two progressive hints | Partial | B5 |
+| FR-EXER-003 | Five-submission and status behaviour | Done | B1 |
+| FR-EXER-004 | Solution unlock | Done | B1, D6 |
+| FR-EXER-005 | Two progressive hints | Done | B5 |
 | FR-EXER-006 | Exercise points | Done | B9 |
-| FR-ASMT-001 | Post-lesson quizzes | Done | — |
-| FR-ASMT-002 | Timed mock exams | Done | B6 |
+| FR-ASMT-001 | Post-lesson quizzes | Done | C5, C6 |
+| FR-ASMT-002 | Timed mock exams | Done | B6, C7 |
 | FR-ASMT-003 | Three-attempt quota | Done | — |
-| FR-ASMT-004 | Score policy | Partial | B3 |
-| FR-ASMT-005 | Assessment points (5 per correct, once) | Partial | B3, B9 |
+| FR-ASMT-004 | Score policy | Done | B3 |
+| FR-ASMT-005 | Assessment points (5 per correct, once) | Done | B3, B9 |
 | FR-ASMT-006 | Diagnostic explanations | Done | — |
-| FR-ASMT-007 | Weak-topic computation | Partial | B3, D1 |
+| FR-ASMT-007 | Weak-topic computation | Done | B3, D1 |
 | FR-PROG-001 | Progress aggregation | Done | C14 |
-| FR-PROG-002 | Analytics dashboard | Partial | C10, C14 |
-| FR-AI-001 | Socratic tutor | Partial | D2 |
-| FR-AI-002 | Source citations | Partial | D2 |
-| FR-AI-003 | Adaptive explanations | Partial | D2 |
-| FR-AI-004 | AI code review | Partial | B4, C2, D4 |
-| FR-AI-005 | Learning recommendations | Missing | D1 |
-| FR-AI-006 | AI question generator | Partial | D5, E11a |
+| FR-PROG-002 | Analytics dashboard | Done | C10, C14 |
+| FR-AI-001 | Socratic tutor | Done | D2, D6 |
+| FR-AI-002 | Source citations | Done | D2 |
+| FR-AI-003 | Adaptive explanations | Done | D2 |
+| FR-AI-004 | AI code review | Done | B4, C2, D4 |
+| FR-AI-005 | Learning recommendations | Done (backend-computed via `WeakTopicService`) | C9, D1 |
+| FR-AI-006 | AI question generator | Done | D5, E11a |
 | FR-GAME-001 | Points ledger | Done | B9 |
-| FR-GAME-002 | Badge progression | Done | — |
-| FR-GAME-003 | Cairo streak | Done | — |
-| FR-GAME-004 | Dual leaderboards (opt-out) | Partial | C10, B8 |
-| FR-COMM-001 | Lesson Q&A | Done | — |
-| FR-COMM-002 | Best answer | Done | — |
-| FR-COMM-003 | Admin moderation | Partial | C12 |
+| FR-GAME-002 | Badge progression | Done | G3 |
+| FR-GAME-003 | Cairo streak | Done | G3 |
+| FR-GAME-004 | Dual leaderboards (opt-out) | Done | B8, C10 |
+| FR-COMM-001 | Lesson Q&A | Done | C11 |
+| FR-COMM-002 | Best answer | Done | F4 |
+| FR-COMM-003 | Admin moderation | Done | C12, E13 |
 | FR-COMM-004 | Inter-school challenges | Deferred (`DEF-3`) | — |
 | FR-PRNT-001 | Parent linking | Done | B7 |
-| FR-PRNT-002 | Read-only parent portal | Partial | C15 |
-| FR-SRCH-001 | Unified search | Missing | C13 |
+| FR-PRNT-002 | Read-only parent portal | Done | C15 |
+| FR-SRCH-001 | Unified search | Done | C13 |
 
 ### 8.2 Non-functional requirements
 
@@ -1761,17 +1763,17 @@ Status: **Done** · **Partial** · **Missing** · **FE** (frontend-owned) · **N
 |---|---|---|---|
 | NFR-USAB-001 | Beginner-friendly UX | FE | — |
 | NFR-PERF-001 | Page load target | FE | — |
-| NFR-PERF-002 | API latency target | Partial | F5, G5 |
-| NFR-PERF-003 | AI latency target and fallback | Partial | F1, D2 |
-| NFR-RELI-001 | Data and progress integrity | Partial | F4, G2 |
-| NFR-RELI-002 | Fault-tolerant degradation | Partial | F1 |
+| NFR-PERF-002 | API latency target | Partial (local baseline Done; Render post-deploy in H4) | F5 (Done), G5, H4 |
+| NFR-PERF-003 | AI latency target and fallback | Done | F1, D2 |
+| NFR-RELI-001 | Data and progress integrity | Done | F4, G2 |
+| NFR-RELI-002 | Fault-tolerant degradation | Done | F1 |
 | NFR-SECU-001 | Cryptographic auth | Done | F3 |
-| NFR-SECU-002 | RBAC and isolation | Partial | A5, G2 |
-| NFR-SECU-003 | Minor privacy and minimization | Done | A4 (gender) |
-| NFR-SECU-004 | Sandbox security | Done | F3 evidence |
+| NFR-SECU-002 | RBAC and isolation | Done | A5, E16, G2 |
+| NFR-SECU-003 | Minor privacy and minimization | Done | A4, F6 |
+| NFR-SECU-004 | Sandbox security | Done | F3 |
 | NFR-SECU-005 | AI prompt-injection defense | N/A (AI service) | A9 contract |
 | NFR-SCAL-001 | Stateless scaling | Done | — |
-| NFR-MAINT-001 | Modularity and versioning | Partial | A, F, E |
+| NFR-MAINT-001 | Modularity and versioning | Done | A–G |
 | NFR-ACCS-001 | RTL Arabic | FE | — |
 | NFR-ACCS-002 | WCAG 2.1 AA | FE | — |
 
@@ -1980,7 +1982,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **F6** — Observability
 - [x] **G2** — Concurrency suite
 - [x] **G3** — Coverage-gap closure
-- [ ] **G4** — OpenAPI and traceability sync
+- [x] **G4** — OpenAPI and traceability sync
 - [ ] **G5** — Load profile and evidence
 - [ ] **H2** — Textbook references support
 - [ ] **H3** — Render deployment
