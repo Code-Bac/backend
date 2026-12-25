@@ -236,18 +236,43 @@ Committed under `artifacts/` (the repo `.gitignore` explicitly re-includes it):
 
 | File | Purpose |
 |---|---|
-| `codebac_final_schema.sql` | Idempotent DDL for every migration (37+ tables, indexes, constraints) |
-| `openapi.json` | Swagger/OpenAPI contract of the deployed API surface |
+| `codebac_final_schema.sql` | Idempotent DDL for every EF Core migration (all tables, indexes, constraints, extensions) |
+| `openapi.json` | Swagger/OpenAPI contract of the deployed API surface (checked for drift in CI) |
+| `traceability-matrix.md` | Requirement-to-implementation-to-test traceability matrix |
 
-Regenerate after any schema or endpoint change:
+### Regenerate & diff-check the schema artifact
+
+Use the cross-platform generation scripts (which emit deterministic UTF-8 without BOM and LF line endings):
 
 ```bash
-# Full idempotent schema script
-dotnet ef migrations script --idempotent \
-  --project src/CodeBac.Infrastructure \
-  --startup-project src/CodeBac.WebApi \
-  -o artifacts/codebac_final_schema.sql
+# Linux / macOS / CI — regenerate from EF Core migration history
+./scripts/generate-schema-artifact.sh
 
+# Verify zero drift against the committed artifact (exits non-zero on diff)
+./scripts/generate-schema-artifact.sh --check
+```
+
+PowerShell (Windows):
+
+```powershell
+# Regenerate artifacts/codebac_final_schema.sql
+.\scripts\generate-schema-artifact.ps1
+
+# Verify zero drift
+.\scripts\generate-schema-artifact.ps1 -Check
+```
+
+To verify that `artifacts/codebac_final_schema.sql` applies cleanly (and idempotently twice) to an empty PostgreSQL database and matches the EF Core migrated schema catalog 1-for-1 (tables, columns, types, nullability, constraints, indexes, and `__EFMigrationsHistory`):
+
+```bash
+dotnet test tests/CodeBac.IntegrationTests/CodeBac.IntegrationTests.csproj \
+  -c Release \
+  --filter "FullyQualifiedName~SchemaArtifactTests.MatchesCleanDatabase"
+```
+
+### Regenerate the OpenAPI artifact
+
+```bash
 # OpenAPI: Swagger is Development-only, so run locally and copy the document
 dotnet run --project src/CodeBac.WebApi --launch-profile http
 # in another terminal:

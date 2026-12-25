@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
+CREATE TABLE IF NOT EXISTS "__EFMigrationsHistory" (
     "MigrationId" character varying(150) NOT NULL,
     "ProductVersion" character varying(32) NOT NULL,
     CONSTRAINT "PK___EFMigrationsHistory" PRIMARY KEY ("MigrationId")
@@ -1145,7 +1145,7 @@ DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261107210844_Initial_37_Domain_Tables') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261107210844_Initial_37_Domain_Tables', '10.0.14');
+    VALUES ('20261107210844_Initial_37_Domain_Tables', '10.0.16');
     END IF;
 END $EF$;
 COMMIT;
@@ -1205,7 +1205,7 @@ DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261110054008_AddPgTrgmAndGlossaryNormalizedFields') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261110054008_AddPgTrgmAndGlossaryNormalizedFields', '10.0.14');
+    VALUES ('20261110054008_AddPgTrgmAndGlossaryNormalizedFields', '10.0.16');
     END IF;
 END $EF$;
 COMMIT;
@@ -1244,7 +1244,7 @@ DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261110054342_AddUniqueConstraintsProgressAndPoints') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261110054342_AddUniqueConstraintsProgressAndPoints', '10.0.14');
+    VALUES ('20261110054342_AddUniqueConstraintsProgressAndPoints', '10.0.16');
     END IF;
 END $EF$;
 COMMIT;
@@ -1346,7 +1346,7 @@ DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261110211119_AddExerciseSubmissionLeaseAndAttemptColumns') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261110211119_AddExerciseSubmissionLeaseAndAttemptColumns', '10.0.14');
+    VALUES ('20261110211119_AddExerciseSubmissionLeaseAndAttemptColumns', '10.0.16');
     END IF;
 END $EF$;
 COMMIT;
@@ -1399,7 +1399,7 @@ DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261111234124_AddAuthAndPerformanceIndexes') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261111234124_AddAuthAndPerformanceIndexes', '10.0.14');
+    VALUES ('20261111234124_AddAuthAndPerformanceIndexes', '10.0.16');
     END IF;
 END $EF$;
 COMMIT;
@@ -1452,7 +1452,833 @@ DO $EF$
 BEGIN
     IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261111234712_AddQuizAttemptStateAndAnswerUniqueness') THEN
     INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
-    VALUES ('20261111234712_AddQuizAttemptStateAndAnswerUniqueness', '10.0.14');
+    VALUES ('20261111234712_AddQuizAttemptStateAndAnswerUniqueness', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261127090328_RemoveMasteryTierFromQuizAttempts') THEN
+    ALTER TABLE "QUIZ_ATTEMPTS" DROP COLUMN mastery_tier;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261127090328_RemoveMasteryTierFromQuizAttempts') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261127090328_RemoveMasteryTierFromQuizAttempts', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    DROP INDEX "IX_LESSONS_unit_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    ALTER TABLE "QUESTIONS" ADD textbook_reference character varying(200);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    ALTER TABLE "LESSONS" ADD estimated_duration integer;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    ALTER TABLE "LESSONS" ADD textbook_reference character varying(200);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    ALTER TABLE "EXERCISES" ADD difficulty character varying(50);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    CREATE INDEX "IX_LESSONS_unit_id_order_index" ON "LESSONS" (unit_id, order_index);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261213235432_AddSpecColumns') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261213235432_AddSpecColumns', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "UNITS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "UNITS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "SUMMARIES" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "SUMMARIES" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "SUBJECTS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "SUBJECTS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "QUIZZES" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "QUIZZES" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "QUESTIONS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "QUESTIONS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "MOCK_EXAMS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "MOCK_EXAMS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "LESSONS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "LESSONS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "LEARNING_RESOURCES" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "LEARNING_RESOURCES" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "GLOSSARY_TERMS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "GLOSSARY_TERMS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "EXERCISES" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    ALTER TABLE "EXERCISES" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214000523_AddSoftDelete') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261214000523_AddSoftDelete', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "CONTENT_REVISIONS" DROP CONSTRAINT "FK_CONTENT_REVISIONS_USERS_author_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "LEARNING_RESOURCES" RENAME COLUMN caption TO title;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "CONTENT_REVISIONS" RENAME COLUMN entity_type TO content_type;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "CONTENT_REVISIONS" RENAME COLUMN content_snapshot TO content_data;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "CONTENT_REVISIONS" RENAME COLUMN author_id TO created_by;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER INDEX "IX_CONTENT_REVISIONS_author_id" RENAME TO "IX_CONTENT_REVISIONS_created_by";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "CONTENT_REVISIONS" ADD revision_number integer NOT NULL DEFAULT 1;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    ALTER TABLE "CONTENT_REVISIONS" ADD CONSTRAINT "FK_CONTENT_REVISIONS_USERS_created_by" FOREIGN KEY (created_by) REFERENCES "USERS" (user_id) ON DELETE RESTRICT;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214001423_AlignResourceAndRevisionColumns') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261214001423_AlignResourceAndRevisionColumns', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214004618_AddRefreshTokenFamily') THEN
+    ALTER TABLE "REFRESH_TOKENS" ADD family_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214004618_AddRefreshTokenFamily') THEN
+    UPDATE "REFRESH_TOKENS" SET family_id = token_id WHERE family_id = '00000000-0000-0000-0000-000000000000';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214004618_AddRefreshTokenFamily') THEN
+    CREATE INDEX "IX_REFRESH_TOKENS_family_id" ON "REFRESH_TOKENS" (family_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214004618_AddRefreshTokenFamily') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261214004618_AddRefreshTokenFamily', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214202236_ConfigureLeaderboardOptInDefault') THEN
+    ALTER TABLE "STUDENT_PROFILES" ALTER COLUMN leaderboard_opt_in SET DEFAULT (TRUE);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214202236_ConfigureLeaderboardOptInDefault') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261214202236_ConfigureLeaderboardOptInDefault', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214212259_AddIdempotencyKeys') THEN
+    CREATE TABLE "IDEMPOTENCY_RECORDS" (
+        record_id uuid NOT NULL,
+        scope character varying(256) NOT NULL,
+        key character varying(128) NOT NULL,
+        request_hash character varying(64) NOT NULL,
+        status_code integer NOT NULL,
+        response_body text NOT NULL,
+        created_at timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_IDEMPOTENCY_RECORDS" PRIMARY KEY (record_id)
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214212259_AddIdempotencyKeys') THEN
+    CREATE INDEX "IX_IDEMPOTENCY_RECORDS_created_at" ON "IDEMPOTENCY_RECORDS" (created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214212259_AddIdempotencyKeys') THEN
+    CREATE UNIQUE INDEX "UX_IDEMPOTENCY_RECORDS_scope_key" ON "IDEMPOTENCY_RECORDS" (scope, key);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214212259_AddIdempotencyKeys') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261214212259_AddIdempotencyKeys', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214214441_MakeContentRevisionContentIdNullable') THEN
+    ALTER TABLE "CONTENT_REVISIONS" RENAME COLUMN entity_id TO content_id;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214214441_MakeContentRevisionContentIdNullable') THEN
+    ALTER TABLE "CONTENT_REVISIONS" ALTER COLUMN content_id DROP NOT NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214214441_MakeContentRevisionContentIdNullable') THEN
+    UPDATE "CONTENT_REVISIONS" SET content_id = NULL WHERE content_id = '00000000-0000-0000-0000-000000000000';
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261214214441_MakeContentRevisionContentIdNullable') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261214214441_MakeContentRevisionContentIdNullable', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215164350_AddHintConsumptions') THEN
+    CREATE TABLE "STUDENT_HINT_CONSUMPTIONS" (
+        consumption_id uuid NOT NULL,
+        student_id uuid NOT NULL,
+        exercise_id uuid NOT NULL,
+        hint_number integer NOT NULL,
+        status character varying(20) NOT NULL,
+        consumed_at timestamp with time zone,
+        idempotency_key character varying(128),
+        created_at timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_STUDENT_HINT_CONSUMPTIONS" PRIMARY KEY (consumption_id),
+        CONSTRAINT "CK_STUDENT_HINT_CONSUMPTIONS_hint_number" CHECK (hint_number IN (1, 2)),
+        CONSTRAINT "CK_STUDENT_HINT_CONSUMPTIONS_status" CHECK (status IN ('Pending', 'Consumed', 'Refunded')),
+        CONSTRAINT "FK_STUDENT_HINT_CONSUMPTIONS_EXERCISES_exercise_id" FOREIGN KEY (exercise_id) REFERENCES "EXERCISES" (exercise_id) ON DELETE CASCADE,
+        CONSTRAINT "FK_STUDENT_HINT_CONSUMPTIONS_USERS_student_id" FOREIGN KEY (student_id) REFERENCES "USERS" (user_id) ON DELETE CASCADE
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215164350_AddHintConsumptions') THEN
+    CREATE INDEX "IX_STUDENT_HINT_CONSUMPTIONS_exercise_id" ON "STUDENT_HINT_CONSUMPTIONS" (exercise_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215164350_AddHintConsumptions') THEN
+    CREATE UNIQUE INDEX "UX_STUDENT_HINT_CONSUMPTIONS_active_slot" ON "STUDENT_HINT_CONSUMPTIONS" (student_id, exercise_id, hint_number) WHERE status IN ('Pending', 'Consumed');
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215164350_AddHintConsumptions') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261215164350_AddHintConsumptions', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215170809_AddParentLinkingRevocation') THEN
+    DROP INDEX "IX_PARENT_LINKING_CODES_student_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215170809_AddParentLinkingRevocation') THEN
+    ALTER TABLE "PARENT_LINKING_CODES" ADD expires_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215170809_AddParentLinkingRevocation') THEN
+    ALTER TABLE "PARENT_LINKING_CODES" ADD revoked_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215170809_AddParentLinkingRevocation') THEN
+    CREATE UNIQUE INDEX "UX_PARENT_LINKING_CODES_active" ON "PARENT_LINKING_CODES" (student_id) WHERE is_used = false AND revoked_at IS NULL;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261215170809_AddParentLinkingRevocation') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261215170809_AddParentLinkingRevocation', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217021553_AddRecommendationUniqueness') THEN
+    DROP INDEX "IX_LEARNING_RECOMMENDATIONS_student_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217021553_AddRecommendationUniqueness') THEN
+    CREATE UNIQUE INDEX "UX_LEARNING_RECOMMENDATIONS_student_lesson" ON "LEARNING_RECOMMENDATIONS" (student_id, lesson_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217021553_AddRecommendationUniqueness') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261217021553_AddRecommendationUniqueness', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217022603_AddAiInteractionSources') THEN
+    DROP INDEX "IX_AI_INTERACTIONS_student_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217022603_AddAiInteractionSources') THEN
+    ALTER TABLE "AI_INTERACTIONS" ADD out_of_scope boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217022603_AddAiInteractionSources') THEN
+    ALTER TABLE "AI_INTERACTIONS" ADD sources_json jsonb;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217022603_AddAiInteractionSources') THEN
+    CREATE INDEX "IX_AI_INTERACTIONS_student_created" ON "AI_INTERACTIONS" (student_id, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217022603_AddAiInteractionSources') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261217022603_AddAiInteractionSources', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    DROP INDEX "IX_COMMUNITY_ANSWERS_post_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    ALTER TABLE "COMMUNITY_POSTS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    ALTER TABLE "COMMUNITY_POSTS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    ALTER TABLE "COMMUNITY_POSTS" ADD is_deleted boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    ALTER TABLE "COMMUNITY_ANSWERS" ADD deleted_at timestamp with time zone;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    ALTER TABLE "COMMUNITY_ANSWERS" ADD deleted_by uuid;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    ALTER TABLE "COMMUNITY_ANSWERS" ADD is_deleted boolean NOT NULL DEFAULT FALSE;
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    CREATE INDEX "IX_COMMUNITY_ANSWERS_post_best_created" ON "COMMUNITY_ANSWERS" (post_id, is_best_answer, created_at, answer_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217025811_AddCommunitySoftDelete') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261217025811_AddCommunitySoftDelete', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217171316_AddSearchTrigramIndexes') THEN
+    CREATE INDEX "IX_LESSONS_content_trgm" ON "LESSONS" USING gin (content gin_trgm_ops);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217171316_AddSearchTrigramIndexes') THEN
+    CREATE INDEX "IX_LESSONS_title_ar_trgm" ON "LESSONS" USING gin (title_ar gin_trgm_ops);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217171316_AddSearchTrigramIndexes') THEN
+    CREATE INDEX "IX_LESSONS_title_en_trgm" ON "LESSONS" USING gin (title_en gin_trgm_ops);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217171316_AddSearchTrigramIndexes') THEN
+    CREATE INDEX "IX_EXERCISES_description_trgm" ON "EXERCISES" USING gin (description gin_trgm_ops);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217171316_AddSearchTrigramIndexes') THEN
+    CREATE INDEX "IX_EXERCISES_title_trgm" ON "EXERCISES" USING gin (title gin_trgm_ops);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217171316_AddSearchTrigramIndexes') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261217171316_AddSearchTrigramIndexes', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217195320_AddContentReindexQueue') THEN
+    CREATE TABLE "CONTENT_REINDEX_QUEUE" (
+        reindex_id uuid NOT NULL,
+        content_type text NOT NULL,
+        content_id uuid NOT NULL,
+        revision_id uuid NOT NULL,
+        status text NOT NULL DEFAULT 'Pending',
+        processed_at timestamp with time zone,
+        error_message text,
+        created_at timestamp with time zone NOT NULL,
+        CONSTRAINT "PK_CONTENT_REINDEX_QUEUE" PRIMARY KEY (reindex_id),
+        CONSTRAINT "FK_CONTENT_REINDEX_QUEUE_CONTENT_REVISIONS_revision_id" FOREIGN KEY (revision_id) REFERENCES "CONTENT_REVISIONS" (revision_id) ON DELETE CASCADE
+    );
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217195320_AddContentReindexQueue') THEN
+    CREATE UNIQUE INDEX "IX_CONTENT_REINDEX_QUEUE_revision_id" ON "CONTENT_REINDEX_QUEUE" (revision_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217195320_AddContentReindexQueue') THEN
+    CREATE INDEX "IX_CONTENT_REINDEX_QUEUE_status_created_at" ON "CONTENT_REINDEX_QUEUE" (status, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261217195320_AddContentReindexQueue') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261217195320_AddContentReindexQueue', '10.0.16');
+    END IF;
+END $EF$;
+COMMIT;
+
+START TRANSACTION;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    DROP INDEX "IX_COMMUNITY_POSTS_lesson_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    DROP INDEX "IX_AUDIT_LOGS_user_id";
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_STUDENT_PROFILES_leaderboard" ON "STUDENT_PROFILES" (leaderboard_opt_in, total_points);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_POINTS_TRANSACTIONS_created_student" ON "POINTS_TRANSACTIONS" (created_at, student_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_POINTS_TRANSACTIONS_student_created" ON "POINTS_TRANSACTIONS" (student_id, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_LEARNING_RECOMMENDATIONS_student_created" ON "LEARNING_RECOMMENDATIONS" (student_id, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_CONTENT_REVISIONS_status_created_at" ON "CONTENT_REVISIONS" (status, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_CONTENT_REVISIONS_type_entity_rev" ON "CONTENT_REVISIONS" (content_type, content_id, revision_number);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_COMMUNITY_POSTS_created_at" ON "COMMUNITY_POSTS" (created_at, post_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_COMMUNITY_POSTS_lesson_created" ON "COMMUNITY_POSTS" (lesson_id, created_at, post_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_AUDIT_LOGS_action_created_at" ON "AUDIT_LOGS" (action, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_AUDIT_LOGS_created_at" ON "AUDIT_LOGS" (created_at, log_id);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_AUDIT_LOGS_user_created_at" ON "AUDIT_LOGS" (user_id, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    CREATE INDEX "IX_AI_INTERACTIONS_student_lesson_created" ON "AI_INTERACTIONS" (student_id, lesson_id, created_at);
+    END IF;
+END $EF$;
+
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261224192654_AddPerformanceIndexes') THEN
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261224192654_AddPerformanceIndexes', '10.0.16');
     END IF;
 END $EF$;
 COMMIT;

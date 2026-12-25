@@ -89,6 +89,13 @@ jobs:
             --startup-project src/CodeBac.WebApi \
             --no-build --configuration Release
 
+      - name: Verify schema artifact drift
+        env:
+          DatabaseProvider: DefaultConnection
+          ConnectionStrings__DefaultConnection: ${{ env.PG_CONNECTION }}
+          Jwt__Key: ${{ env.CI_JWT_KEY }}
+        run: bash scripts/generate-schema-artifact.sh --check --no-build
+
       - name: Apply EF migrations to PostgreSQL service
         env:
           DatabaseProvider: DefaultConnection

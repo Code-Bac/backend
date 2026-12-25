@@ -1573,7 +1573,7 @@ Build one vertical slice first (lesson), then replicate through the registry. Ev
 
 #### H6 · Schema artifact
 
-**Status:** [ ] Not started
+**Status:** [x] Done (2026-12-25)
 
 **What to do:** Regenerate `artifacts/codebac_final_schema.sql` from the final migration history and verify it matches a clean database.
 
@@ -1986,7 +1986,7 @@ Execution tasks are listed first; deferred items follow at the end.
 - [x] **G5** — Load profile and evidence
 - [x] **H2** — Textbook references support
 - [ ] **H3** — Render deployment
-- [ ] **H6** — Schema artifact
+- [x] **H6** — Schema artifact
 - [ ] **H4** — Post-deployment load and pilot verification
 
 - [ ] **DEF-1** — Google OAuth (deferred)
