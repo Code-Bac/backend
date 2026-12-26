@@ -99,6 +99,16 @@ public class QuestionBankImporterTests : IClassFixture<TestWebApplicationFactory
                 "options": ["أ"],
                 "correct_answer": "أ",
                 "status": "approved"
+              },
+              {
+                "grade": "first",
+                "unit": 99,
+                "lesson": 2,
+                "question_type": "mcq",
+                "question": "سؤال بوحدة غير موجودة",
+                "options": ["أ", "ب"],
+                "correct_answer": "أ",
+                "status": "approved"
               }
             ]
             """;
@@ -109,7 +119,9 @@ public class QuestionBankImporterTests : IClassFixture<TestWebApplicationFactory
             first.Imported.Should().Be(2);
             first.OptionsAdded.Should().Be(6);
             first.SkippedDuplicates.Should().Be(1);
-            first.SkippedOutOfScope.Should().Be(1);
+            first.SkippedGrade.Should().Be(1);
+            first.SkippedUnmappedLesson.Should().Be(1);
+            first.UnmappedKeys.Should().Equal("unit:99,lesson:2");
             first.SkippedInvalid.Should().Be(3);
         }
 
@@ -141,7 +153,8 @@ public class QuestionBankImporterTests : IClassFixture<TestWebApplicationFactory
             var second = await QuestionBankImporter.ImportFromStreamAsync(db, s2, subjectTitleEn: subjectTitle);
             second.Imported.Should().Be(0);
             second.SkippedDuplicates.Should().Be(3);
-            second.SkippedOutOfScope.Should().Be(1);
+            second.SkippedGrade.Should().Be(1);
+            second.SkippedUnmappedLesson.Should().Be(1);
             second.SkippedInvalid.Should().Be(3);
         }
     }
@@ -166,8 +179,10 @@ public class QuestionBankImporterTests : IClassFixture<TestWebApplicationFactory
         var first = await QuestionBankImporter.ImportFromFileAsync(db, bankPath, subjectTitleEn: subjectTitle);
         first.Imported.Should().Be(3698);
         first.SkippedDuplicates.Should().Be(11);
-        first.SkippedOutOfScope.Should().Be(7862);
+        first.SkippedGrade.Should().Be(7862);
+        first.SkippedUnmappedLesson.Should().Be(0);
         first.SkippedInvalid.Should().Be(0);
+        first.UnmappedKeys.Should().BeEmpty();
 
         var allLessonIds = lessonsByUnit.Values.SelectMany(x => x).ToList();
         var dbCount = await db.Questions.AsNoTracking().CountAsync(q => allLessonIds.Contains(q.LessonId));

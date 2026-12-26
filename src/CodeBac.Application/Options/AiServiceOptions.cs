@@ -25,7 +25,7 @@ public class AiServiceOptions
     public int? QuestionGenerationTimeoutSeconds { get; set; }
 
     public int EffectiveQuestionGenerationTimeoutSeconds =>
-        QuestionGenerationTimeoutSeconds ?? TimeoutSeconds;
+        QuestionGenerationTimeoutSeconds ?? Math.Max(90, TimeoutSeconds);
 
     [Range(0, 3)]
     public int MaxRetryAttempts { get; set; } = 0;

@@ -18,6 +18,7 @@ public static class QuestionBankImporter
     private const int MaxTextbookRefLength = 200;
     private const int MinOptions = 2;
     private const int MaxOptions = 6;
+    private const int MaxUnmappedKeysLogged = 50;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -27,9 +28,11 @@ public static class QuestionBankImporter
     public sealed record ImportResult(
         int Imported,
         int SkippedDuplicates,
-        int SkippedOutOfScope,
+        int SkippedGrade,
+        int SkippedUnmappedLesson,
         int SkippedInvalid,
-        int OptionsAdded);
+        int OptionsAdded,
+        IReadOnlyList<string> UnmappedKeys);
 
     public static async Task<ImportResult> ImportFromFileAsync(
         CodeBacDbContext db,
@@ -55,7 +58,7 @@ public static class QuestionBankImporter
         var items = await JsonSerializer.DeserializeAsync<List<RawQuestionBankItem>>(jsonStream, JsonOptions, ct);
         if (items is null || items.Count == 0)
         {
-            return new ImportResult(0, 0, 0, 0, 0);
+            return new ImportResult(0, 0, 0, 0, 0, 0, []);
         }
 
         var targetSubjectTitle = string.IsNullOrWhiteSpace(subjectTitleEn)
@@ -79,7 +82,7 @@ public static class QuestionBankImporter
                 "Question bank import skipped: active subject '{SubjectTitle}' not found.",
                 targetSubjectTitle);
             await tx.CommitAsync(ct);
-            return new ImportResult(0, 0, 0, 0, 0);
+            return new ImportResult(0, 0, 0, 0, 0, 0, []);
         }
 
         var units = await db.Units
@@ -97,7 +100,7 @@ public static class QuestionBankImporter
                 "Question bank import skipped: subject '{SubjectTitle}' has no active units.",
                 targetSubjectTitle);
             await tx.CommitAsync(ct);
-            return new ImportResult(0, 0, 0, 0, 0);
+            return new ImportResult(0, 0, 0, 0, 0, 0, []);
         }
 
         var unitIds = units.Select(u => u.Id).ToList();
@@ -144,10 +147,12 @@ public static class QuestionBankImporter
         var now = DateTime.UtcNow;
         var imported = 0;
         var skippedDuplicates = 0;
-        var skippedOutOfScope = 0;
+        var skippedGrade = 0;
+        var skippedUnmappedLesson = 0;
         var skippedInvalid = 0;
         var optionsAdded = 0;
-        var pendingBatchCount = 0;
+        var unmappedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var pendingBatch = new List<Question>(BatchSize);
 
         foreach (var item in items)
         {
@@ -159,7 +164,7 @@ public static class QuestionBankImporter
 
             if (!string.Equals(item.Grade?.Trim(), "first", StringComparison.OrdinalIgnoreCase))
             {
-                skippedOutOfScope++;
+                skippedGrade++;
                 continue;
             }
 
@@ -172,7 +177,11 @@ public static class QuestionBankImporter
 
             if (item.Unit is null || !lessonsByUnitOrder.TryGetValue(item.Unit.Value, out var targetLessons))
             {
-                skippedInvalid++;
+                skippedUnmappedLesson++;
+                if (unmappedKeys.Count < MaxUnmappedKeysLogged)
+                {
+                    unmappedKeys.Add($"unit:{item.Unit?.ToString() ?? "null"},lesson:{item.Lesson?.ToString() ?? "null"}");
+                }
                 continue;
             }
 
@@ -240,36 +249,49 @@ public static class QuestionBankImporter
                 });
             }
 
-            db.Questions.Add(question);
+            pendingBatch.Add(question);
             imported++;
             optionsAdded += options.Count;
-            pendingBatchCount++;
 
-            if (pendingBatchCount >= BatchSize)
+            if (pendingBatch.Count >= BatchSize)
             {
+                db.Questions.AddRange(pendingBatch);
                 await db.SaveChangesAsync(ct);
                 db.ChangeTracker.Clear();
-                pendingBatchCount = 0;
+                pendingBatch.Clear();
             }
         }
 
-        if (pendingBatchCount > 0)
+        if (pendingBatch.Count > 0)
         {
+            db.Questions.AddRange(pendingBatch);
             await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            pendingBatch.Clear();
         }
 
         await tx.CommitAsync(ct);
 
+        var unmappedList = unmappedKeys.OrderBy(k => k, StringComparer.Ordinal).ToList();
         logger?.LogInformation(
-            "Question bank import finished for '{SubjectTitle}': imported={Imported}, options={Options}, duplicates={Duplicates}, outOfScope={OutOfScope}, invalid={Invalid}.",
+            "Question bank import finished for '{SubjectTitle}': imported={Imported}, options={Options}, skipped_duplicate={Duplicates}, skipped_grade={SkippedGrade}, skipped_unmapped_lesson={SkippedUnmappedLesson}, skipped_invalid={Invalid}, unmapped_keys={UnmappedKeys}.",
             targetSubjectTitle,
             imported,
             optionsAdded,
             skippedDuplicates,
-            skippedOutOfScope,
-            skippedInvalid);
+            skippedGrade,
+            skippedUnmappedLesson,
+            skippedInvalid,
+            unmappedList.Count > 0 ? string.Join("; ", unmappedList) : "none");
 
-        return new ImportResult(imported, skippedDuplicates, skippedOutOfScope, skippedInvalid, optionsAdded);
+        return new ImportResult(
+            imported,
+            skippedDuplicates,
+            skippedGrade,
+            skippedUnmappedLesson,
+            skippedInvalid,
+            optionsAdded,
+            unmappedList);
     }
 
     private static List<string>? ParseOptions(IReadOnlyList<string?>? rawOptions)

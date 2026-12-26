@@ -36,6 +36,14 @@ def _normalize_whitespace(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def _normalize_arabic_match(text: str) -> str:
+    """Light Arabic normalization for answer matching (whitespace, alef forms, taa marbuta)."""
+    cleaned = _normalize_whitespace(text).lower()
+    cleaned = cleaned.replace("أ", "ا").replace("إ", "ا").replace("آ", "ا")
+    cleaned = cleaned.replace("ة", "ه")
+    return cleaned
+
+
 def _stable_id(prefix: str, *parts: str, suffix: str = "") -> str:
     """Build a deterministic, ASCII, whitespace-free identifier (<= 128 chars) for Backend contract compliance."""
     raw = "|".join(p.strip() for p in parts if p is not None)
@@ -239,8 +247,10 @@ def plan_question_batches(
     count: int,
     mcq_count: int | None = None,
     true_false_count: int | None = None,
+    max_batch: int = MAX_QGEN_BATCH,
 ) -> list[tuple[int, int]]:
-    """Split requested MCQ + True/False totals into upstream-safe batches of 1..3 items."""
+    """Split requested MCQ + True/False totals into upstream-safe batches of 1..max_batch items."""
+    batch_limit = max(1, max_batch)
     if mcq_count is not None or true_false_count is not None:
         rem_mcq = max(0, mcq_count or 0)
         rem_tf = max(0, true_false_count or 0)
@@ -260,8 +270,8 @@ def plan_question_batches(
 
     batches: list[tuple[int, int]] = []
     while rem_mcq > 0 or rem_tf > 0:
-        b_mcq = min(rem_mcq, MAX_QGEN_BATCH)
-        space = MAX_QGEN_BATCH - b_mcq
+        b_mcq = min(rem_mcq, batch_limit)
+        space = batch_limit - b_mcq
         b_tf = min(rem_tf, space)
         if b_mcq + b_tf == 0:
             break
@@ -298,10 +308,18 @@ def translate_generated_questions(
 
         raw_correct = item.get("correct_answer")
         correct_answer = str(raw_correct).strip() if raw_correct is not None else ""
+        if not correct_answer:
+            continue
         try:
             correct_index = options.index(correct_answer)
         except ValueError:
-            continue
+            normalized_target = _normalize_arabic_match(correct_answer)
+            correct_index = next(
+                (idx for idx, opt in enumerate(options) if _normalize_arabic_match(opt) == normalized_target),
+                -1,
+            )
+            if correct_index < 0:
+                continue
 
         qtype_raw = str(item.get("question_type") or "mcq").strip().lower()
         question_type = "TrueFalse" if qtype_raw == "true_false" else "MultipleChoice"

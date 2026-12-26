@@ -16,7 +16,7 @@ This document defines the unified HTTP/JSON contract between `CodeBac.Backend` (
 | `GET /lessons` | `X-Internal-Key` | `TUTOR_SERVICE_URL/lessons` (`codebac-ai-newwww :8000`) | Flattens `{ unit: [lessons] }` to `{ lessons: [...] }` with deterministic ASCII IDs |
 | `POST /internal/code-review` | `X-Internal-Key` | `REVIEW_SERVICE_URL/review` (`codebac-ai-newwww :8001`) | Returns structured `{ feedback, looksCorrect, suggestions, syntaxError }` |
 | `POST /internal/hint` | `X-Internal-Key` | `REVIEW_SERVICE_URL/review` (`codebac-ai-newwww :8001`) | Socratic hint; returns `{ hint: "", isFallback: true }` when student has no code or output leaks a code fence |
-| `POST /internal/generate-questions` | `X-Internal-Key` | `QGEN_SERVICE_URL/api/v1/question-generator/generate` | Auto-batches `<= 3` items per upstream request, maps `snake_case` -> `camelCase`, drops invalid/duplicate items |
+| `POST /internal/generate-questions` | `X-Internal-Key` | `QGEN_SERVICE_URL` (override) or External LLM API (`QGEN_LLM_*` / `QGEN_LLM_ENV_FILE`) | Sequential batches (`<= 5/req` for LLM, `<= 3/req` for HTTP), `response_format: json_object` with 400 fallback, cross-batch dedupe, Arabic answer normalization |
 | `POST /internal/summarize-pdf` | `X-Internal-Key` | `SUMMARY_SERVICE_URL/api/ai/summarize-pdf` (`summary_AI :8002`) | Summarizes textbook PDF page range and returns `mainPoints` + `keyConcepts` |
 | `POST /internal/index` | `X-Internal-Key` | Optional indexing hook | Retained in `IAiService` contract; not currently served by upstream `ai-gateway` |
 
@@ -28,7 +28,7 @@ This document defines the unified HTTP/JSON contract between `CodeBac.Backend` (
 - **Correlation header:** `X-Correlation-Id: <correlation-id>` forwarded on every request (printable ASCII only).
 - **Timeouts & retries:**
   - `AiService:TimeoutSeconds` defaults to `65` seconds.
-  - `AiService:QuestionGenerationTimeoutSeconds` is set to `120` seconds in `appsettings.json` (nullable in `AiServiceOptions`; falls back to `TimeoutSeconds` if unset).
+  - `AiService:QuestionGenerationTimeoutSeconds` is set to `120` seconds in `appsettings.json` (nullable in `AiServiceOptions`; falls back to `max(90, TimeoutSeconds)` if unset).
   - `AiService:MaxRetryAttempts` defaults to `0` for slow LLM calls.
   - Per-operation timeouts execute inside Polly's `TimeoutGenerator` via `AiErrorParser.RequestTimeoutKey`.
   - `503` responses whose `detail.code` is `rate_limit`, `auth`, or `not_configured` are never retried.

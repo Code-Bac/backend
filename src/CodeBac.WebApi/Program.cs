@@ -171,6 +171,13 @@ if (app.Configuration.GetValue<bool>("Seed:ImportQuestionBank"))
     }
 }
 
+// Opt-in one-shot CLI seed/import exit (never enabled in appsettings*.json).
+if (app.Configuration.GetValue<bool>("Seed:ExitAfterSeed"))
+{
+    app.Logger.LogInformation("Seed:ExitAfterSeed is true; exiting cleanly after seeding/import.");
+    return;
+}
+
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();

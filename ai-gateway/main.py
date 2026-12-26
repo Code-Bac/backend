@@ -27,6 +27,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from config import GatewaySettings, load_settings
+from qgen_llm import generate_questions_via_llm
 from translators import (
     build_hint_upstream_payload,
     build_review_upstream_payload,
@@ -158,6 +159,17 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     cfg = settings or load_settings()
+
+    if cfg.qgen_service_url:
+        logger.info("Question generator mode: upstream_http (QGEN_SERVICE_URL)")
+    elif cfg.qgen_llm_configured:
+        logger.info(
+            "Question generator mode: external_llm (source=%s, model=%s)",
+            cfg.qgen_llm_config_source,
+            cfg.qgen_llm_model,
+        )
+    else:
+        logger.info("Question generator mode: disabled (not configured)")
     if not cfg.internal_key:
         logger.warning("AI_GATEWAY_INTERNAL_KEY is unset; internal authentication is disabled (dev mode only).")
 
@@ -253,11 +265,18 @@ def create_app(
 
     @app.get("/internal/health", dependencies=[Depends(verify_internal_key)])
     async def internal_health(request: Request) -> dict[str, Any]:
+        async def probe_qgen() -> bool | None:
+            if cfg.qgen_service_url:
+                return await probe_upstream(request, cfg.qgen_service_url, "/health")
+            if cfg.qgen_llm_configured:
+                return True
+            return None
+
         tutor, code_review, summary, qgen = await asyncio.gather(
             probe_upstream(request, cfg.tutor_service_url, "/lessons"),
             probe_upstream(request, cfg.review_service_url, "/openapi.json"),
             probe_upstream(request, cfg.summary_service_url, "/health"),
-            probe_upstream(request, cfg.qgen_service_url, "/health"),
+            probe_qgen(),
         )
         services = {
             "tutor": tutor,
@@ -324,33 +343,46 @@ def create_app(
 
     @app.post("/internal/generate-questions", dependencies=[Depends(verify_internal_key)])
     async def generate_questions(body: GenerateQuestionsRequest, request: Request) -> dict[str, Any]:
-        if not cfg.qgen_service_url:
-            raise _service_unavailable("not_configured", "Question generator service URL is not configured.")
+        if cfg.qgen_service_url:
+            batches = plan_question_batches(body.count, body.mcq_count, body.true_false_count)
+            raw_questions: list[dict[str, Any]] = []
 
-        batches = plan_question_batches(body.count, body.mcq_count, body.true_false_count)
-        raw_questions: list[dict[str, Any]] = []
+            for mcq_count, tf_count in batches:
+                batch_payload = {
+                    "lesson_id": body.lesson_id,
+                    "context": body.context,
+                    "mcq_count": mcq_count,
+                    "true_false_count": tf_count,
+                }
+                raw = await send_upstream(
+                    request,
+                    "POST",
+                    cfg.qgen_service_url,
+                    "/api/v1/question-generator/generate",
+                    cfg.qgen_timeout,
+                    batch_payload,
+                )
+                batch_items = raw.get("questions")
+                if isinstance(batch_items, list):
+                    raw_questions.extend(item for item in batch_items if isinstance(item, dict))
 
-        for mcq_count, tf_count in batches:
-            batch_payload = {
-                "lesson_id": body.lesson_id,
-                "context": body.context,
-                "mcq_count": mcq_count,
-                "true_false_count": tf_count,
-            }
-            raw = await send_upstream(
-                request,
-                "POST",
-                cfg.qgen_service_url,
-                "/api/v1/question-generator/generate",
-                cfg.qgen_timeout,
-                batch_payload,
+            questions = translate_generated_questions(raw_questions, body.difficulty)
+            return {"questions": questions}
+
+        if cfg.qgen_llm_configured:
+            questions = await generate_questions_via_llm(
+                client=request.app.state.http,
+                settings=cfg,
+                context=body.context,
+                count=body.count,
+                mcq_count=body.mcq_count,
+                true_false_count=body.true_false_count,
+                difficulty=body.difficulty,
+                correlation_id=getattr(request.state, "correlation_id", ""),
             )
-            batch_items = raw.get("questions")
-            if isinstance(batch_items, list):
-                raw_questions.extend(item for item in batch_items if isinstance(item, dict))
+            return {"questions": questions}
 
-        questions = translate_generated_questions(raw_questions, body.difficulty)
-        return {"questions": questions}
+        raise _service_unavailable("not_configured", "Question generator service URL or LLM API is not configured.")
 
     @app.post("/internal/summarize-pdf", dependencies=[Depends(verify_internal_key)])
     async def summarize_pdf(body: SummarizePdfRequest, request: Request) -> dict[str, Any]:

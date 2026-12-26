@@ -127,7 +127,7 @@ public class CommonUtilitiesTests
         var opts = new CodeBac.Application.Options.AiServiceOptions();
         opts.TimeoutSeconds.Should().Be(65);
         opts.MaxRetryAttempts.Should().Be(0);
-        opts.EffectiveQuestionGenerationTimeoutSeconds.Should().Be(65);
+        opts.EffectiveQuestionGenerationTimeoutSeconds.Should().Be(90);
 
         opts.QuestionGenerationTimeoutSeconds = 120;
         opts.EffectiveQuestionGenerationTimeoutSeconds.Should().Be(120);

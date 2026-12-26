@@ -7,6 +7,7 @@
     .\scripts\run-ai-stack.ps1
     .\scripts\run-ai-stack.ps1 -DryRun
     .\scripts\run-ai-stack.ps1 -SkipSummary -QgenServiceUrl https://example.ngrok.io
+    .\scripts\run-ai-stack.ps1 -NoReuseTutorLlm
 #>
 [CmdletBinding()]
 param(
@@ -15,6 +16,7 @@ param(
     [string]$QgenServiceUrl = '',
     [string]$InternalKey = '',
     [string]$PythonExe = 'python',
+    [switch]$NoReuseTutorLlm,
     [switch]$SkipSummary,
     [switch]$DryRun
 )
@@ -46,8 +48,15 @@ if (-not $SkipSummary) {
     $summaryUpstream = 'http://127.0.0.1:8002'
 }
 
+$qgenEnvFileFallback = ''
+$tutorEnvPath = Join-Path $AiNewwwDir '.env'
+if ([string]::IsNullOrWhiteSpace($QgenServiceUrl) -and -not $NoReuseTutorLlm -and (Test-Path -Path $tutorEnvPath -PathType Leaf)) {
+    # Pass only the file path; never read or print its contents.
+    $qgenEnvFileFallback = $tutorEnvPath
+}
+
 $services = @(
-    @{ Name = 'Tutor Service (:8000)';      Dir = $AiNewwwDir;  Args = @('-m', 'uvicorn', 'tutor_service:app',  '--host', '127.0.0.1', '--port', '8000') },
+    @{ Name = 'Tutor Service (:8000)';       Dir = $AiNewwwDir; Args = @('-m', 'uvicorn', 'tutor_service:app',  '--host', '127.0.0.1', '--port', '8000') },
     @{ Name = 'Code Review Service (:8001)'; Dir = $AiNewwwDir; Args = @('-m', 'uvicorn', 'review_service:app', '--host', '127.0.0.1', '--port', '8001') }
 )
 
@@ -57,13 +66,21 @@ if (-not $SkipSummary) {
 
 $services += @{ Name = 'AI Gateway (:8200)'; Dir = $gatewayDir; Args = @('-m', 'uvicorn', 'main:app', '--host', '127.0.0.1', '--port', '8200') }
 
+$qgenDisplay = if ($QgenServiceUrl) {
+    $QgenServiceUrl
+} elseif ($qgenEnvFileFallback) {
+    'external-llm (fallback via QGEN_LLM_ENV_FILE; env and ai-gateway/.env take precedence)'
+} else {
+    'external-llm (env / ai-gateway/.env only)'
+}
+
 Write-Host '=== CodeBac Local AI Stack ==='
 foreach ($svc in $services) {
     Write-Host ("  - {0} | cwd={1} | cmd={2} {3}" -f $svc.Name, $svc.Dir, $PythonExe, ($svc.Args -join ' '))
 }
 Write-Host ("  Gateway upstreams: TUTOR=http://127.0.0.1:8000, REVIEW=http://127.0.0.1:8001, SUMMARY={0}, QGEN={1}" -f `
     $(if ($summaryUpstream) { $summaryUpstream } else { '<disabled>' }), `
-    $(if ($QgenServiceUrl) { $QgenServiceUrl } else { '<disabled>' }))
+    $qgenDisplay)
 
 if ($InternalKey) {
     Write-Host '  Gateway auth: AI_GATEWAY_INTERNAL_KEY=<set via process env, hidden>'
@@ -80,6 +97,7 @@ $prevTutor = $env:TUTOR_SERVICE_URL
 $prevReview = $env:REVIEW_SERVICE_URL
 $prevSummary = $env:SUMMARY_SERVICE_URL
 $prevQgen = $env:QGEN_SERVICE_URL
+$prevQgenEnvFile = $env:QGEN_LLM_ENV_FILE
 $prevKey = $env:AI_GATEWAY_INTERNAL_KEY
 
 try {
@@ -90,10 +108,16 @@ try {
             $env:REVIEW_SERVICE_URL = 'http://127.0.0.1:8001'
             $env:SUMMARY_SERVICE_URL = $summaryUpstream
             $env:QGEN_SERVICE_URL = $QgenServiceUrl
+            if ($qgenEnvFileFallback) {
+                $env:QGEN_LLM_ENV_FILE = $qgenEnvFileFallback
+            } else {
+                $env:QGEN_LLM_ENV_FILE = $prevQgenEnvFile
+            }
             $env:AI_GATEWAY_INTERNAL_KEY = $InternalKey
         } else {
-            # Do not leak the gateway shared secret into upstream AI processes.
+            # Do not leak gateway secrets or fallback env path into upstream AI processes.
             $env:AI_GATEWAY_INTERNAL_KEY = $null
+            $env:QGEN_LLM_ENV_FILE = $null
         }
 
         $safeArgs = ($svc.Args | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }) -join ' '
@@ -110,6 +134,7 @@ finally {
     $env:REVIEW_SERVICE_URL = $prevReview
     $env:SUMMARY_SERVICE_URL = $prevSummary
     $env:QGEN_SERVICE_URL = $prevQgen
+    $env:QGEN_LLM_ENV_FILE = $prevQgenEnvFile
     $env:AI_GATEWAY_INTERNAL_KEY = $prevKey
 }
 
@@ -120,4 +145,3 @@ if ($InternalKey) {
     Write-Host '  AiService:InternalKey = <matching shared secret>'
 }
 Write-Host 'Then verify with: .\scripts\smoke-test-ai.ps1'
-

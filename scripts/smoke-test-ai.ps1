@@ -28,7 +28,8 @@ param(
     [string]$AdminToken = '',
     [switch]$SkipCodeReview,
     [switch]$SkipHint,
-    [switch]$SkipSummary
+    [switch]$SkipSummary,
+    [switch]$SkipQuestionGen
 )
 
 $ErrorActionPreference = 'Stop'
@@ -196,6 +197,29 @@ if (-not $SkipSummary -and ($AdminToken -or ($AdminEmail -and $AdminPassword))) 
 } else {
     Write-Host '==> 8. Admin lesson summary check skipped (pass -AdminToken or -AdminEmail/-AdminPassword to enable).'
     $skippedChecks += 'summary (admin credentials not provided)'
+}
+
+if (-not $SkipQuestionGen -and ($AdminToken -or ($AdminEmail -and $AdminPassword))) {
+    Write-Host '==> 9. Admin AI question generation (External LLM / upstream)'
+    if (-not $AdminToken) {
+        $AdminToken = Get-AccessToken -Email $AdminEmail -Password $AdminPassword -Label 'Admin'
+    }
+    $adminHeaders = @{ Authorization = "Bearer $AdminToken"; Accept = 'application/json' }
+    $qgenBody = @{
+        lessonId       = $lessonDetail.id
+        mcqCount       = 1
+        trueFalseCount = 1
+        difficulty     = 'Medium'
+    } | ConvertTo-Json
+    $qgenResp = Invoke-RestMethod -Method Post -Uri "$base/api/v1/admin/ai/generate-questions" `
+        -Headers $adminHeaders -ContentType 'application/json' -Body $qgenBody -TimeoutSec 135
+    if (-not $qgenResp.revisionIds -or $qgenResp.revisionsCreated -lt 1) {
+        throw "Question generation returned zero revisions: $($qgenResp | ConvertTo-Json -Compress)"
+    }
+    Write-Host "   Question generation OK (requested=$($qgenResp.requestedCount), revisionsCreated=$($qgenResp.revisionsCreated))"
+} else {
+    Write-Host '==> 9. Admin AI question generation skipped (pass -AdminToken or -AdminEmail/-AdminPassword to enable).'
+    $skippedChecks += 'question-gen (admin credentials not provided or skipped)'
 }
 
 if ($skippedChecks.Count -gt 0) {
