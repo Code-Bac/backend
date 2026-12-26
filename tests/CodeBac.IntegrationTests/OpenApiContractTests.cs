@@ -65,6 +65,7 @@ public class OpenApiContractTests : IClassFixture<TestWebApplicationFactory>
         ("GET", "/api/v1/exercises/{id}/submissions"),
         ("GET", "/api/v1/exercises/{id}/submissions/{submissionId}"),
         ("GET", "/api/v1/exercises/{id}/submissions/{submissionId}/review"),
+        ("POST", "/api/v1/exercises/{id}/submissions/{submissionId}/review"),
         ("POST", "/api/v1/exercises/{id}/hints"),
         ("GET", "/api/v1/exercises/{id}/solution"),
         ("POST", "/api/v1/code/run"),

@@ -61,6 +61,58 @@ public class RateLimitTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task OnDemandReview_UsesAiRateLimitPolicy()
+    {
+        await using var app = CreateFactoryWithRateLimits(aiStudentLimit: 1, aiElevatedLimit: 2, aiWindowSeconds: 60);
+        var (studentId, _, lessonId) = await SeedUsersAndLessonAsync(app);
+
+        Guid exerciseId;
+        Guid submissionId;
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            var exercise = new Exercise
+            {
+                Id = Guid.NewGuid(),
+                LessonId = lessonId,
+                Title = "Review Limit Exercise",
+                Description = "Print 1",
+                StarterCode = "print(1)",
+                SolutionCode = "print(1)",
+                OrderIndex = 1,
+                CreatedAt = DateTime.UtcNow
+            };
+            var submission = new ExerciseSubmission
+            {
+                Id = Guid.NewGuid(),
+                StudentId = studentId,
+                ExerciseId = exercise.Id,
+                SubmittedCode = "print(2)",
+                Status = SubmissionStatus.Completed,
+                AttemptNumber = 1,
+                IsCorrect = false,
+                SubmittedAt = DateTime.UtcNow,
+                CreatedAt = DateTime.UtcNow
+            };
+            db.Exercises.Add(exercise);
+            db.ExerciseSubmissions.Add(submission);
+            await db.SaveChangesAsync();
+            exerciseId = exercise.Id;
+            submissionId = submission.Id;
+        }
+
+        var client = CreateClient(app, studentId, "student");
+        var first = await client.PostAsync(
+            $"/api/v1/exercises/{exerciseId}/submissions/{submissionId}/review", null);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var limited = await client.PostAsync(
+            $"/api/v1/exercises/{exerciseId}/submissions/{submissionId}/review", null);
+        limited.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        limited.Headers.Contains("Retry-After").Should().BeTrue();
+    }
+
+    [Fact]
     public async Task RetryAfterHeader()
     {
         await using var app = CreateFactoryWithRateLimits(aiStudentLimit: 1, aiElevatedLimit: 2, aiWindowSeconds: 60);

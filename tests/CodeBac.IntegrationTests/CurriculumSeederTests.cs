@@ -124,6 +124,109 @@ public class CurriculumSeederTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task SeedAsync_PopulatesAiLessonKeysFromCuratedMapping_AndBackfillsSafely()
+    {
+        var expected = new Dictionary<string, string>
+        {
+            ["الدرس الأول: مكونات الحاسب"] = "بنية الكمبيوتر",
+            ["الدرس الأول: وظائف نظام التشغيل"] = "برامج الكمبيوتر",
+            ["الدرس الثاني: تمثيل النصوص"] = "التمثيل الرقمي للأحرف",
+            ["الدرس الأول: أنواع الشبكات وأجهزتها"] = "شبكات الكمبيوتر",
+            ["الدرس الثاني: البروتوكولات"] = "بروتوكول الاتصال",
+            ["الدرس الأول: المصادقة وكلمات المرور القوية"] = "التهديدات والتدابير المضادة في أمن المعلومات [2]",
+            ["الدرس الثاني: الملكية الفكرية وحقوق النشر والانتحال"] = "حقوق الملكية الفكرية",
+            ["الدرس الثاني: الخوارزميات والمخططات الانسيابية"] = "الخوارزميات"
+        };
+
+        await using var db = GetDbContext();
+        await CurriculumSeeder.SeedAsync(db);
+
+        var subject = await db.Subjects.AsNoTracking()
+            .SingleAsync(s => s.TitleEn == CurriculumSeeder.SeedSubjectTitleEn);
+        var unitIds = await db.Units.AsNoTracking()
+            .Where(u => u.SubjectId == subject.Id)
+            .Select(u => u.Id)
+            .ToListAsync();
+        var lessons = await db.Lessons.AsNoTracking()
+            .Where(l => unitIds.Contains(l.UnitId))
+            .ToListAsync();
+
+        lessons.Should().HaveCount(39);
+        var mapped = lessons
+            .Where(l => !string.IsNullOrWhiteSpace(l.AiLessonKey))
+            .ToDictionary(l => l.TitleAr, l => l.AiLessonKey!);
+        mapped.Should().BeEquivalentTo(expected);
+        lessons.Count(l => l.AiLessonKey is null).Should().Be(31);
+
+        // When the sibling AI repo is checked out, assert every mapped key is an exact chunks.json title.
+        var repoRoot = FindRepoRoot();
+        var chunksPath = Path.GetFullPath(Path.Combine(repoRoot, "..", "codebac-ai-newwww", "chunks.json"));
+        if (File.Exists(chunksPath))
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(chunksPath));
+            var chunkTitles = doc.RootElement.EnumerateArray()
+                .Select(e => e.TryGetProperty("lesson", out var prop) ? prop.GetString() : null)
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .ToHashSet(StringComparer.Ordinal);
+
+            mapped.Values.Should().OnlyContain(key => chunkTitles.Contains(key));
+        }
+
+        var overridden = lessons.Single(l => l.TitleAr == "الدرس الأول: مكونات الحاسب");
+        var toBackfill = lessons.Single(l => l.TitleAr == "الدرس الأول: وظائف نظام التشغيل");
+        var originalOverride = overridden.AiLessonKey;
+        var originalBackfill = toBackfill.AiLessonKey;
+
+        try
+        {
+            await db.Lessons
+                .Where(l => l.Id == overridden.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.AiLessonKey, "admin-custom-key"));
+            await db.Lessons
+                .Where(l => l.Id == toBackfill.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.AiLessonKey, (string?)null));
+            db.ChangeTracker.Clear();
+
+            var rerun = await CurriculumSeeder.SeedAsync(db);
+            rerun.CurriculumSeeded.Should().BeFalse("the seeded subject already exists");
+
+            var reloaded = await db.Lessons.AsNoTracking()
+                .Where(l => l.Id == overridden.Id || l.Id == toBackfill.Id)
+                .ToDictionaryAsync(l => l.Id);
+
+            reloaded[overridden.Id].AiLessonKey.Should().Be("admin-custom-key",
+                "seeding must never overwrite admin-authored AiLessonKey values");
+            reloaded[toBackfill.Id].AiLessonKey.Should().Be("برامج الكمبيوتر",
+                "a null AiLessonKey on the existing seeded subject must be backfilled");
+        }
+        finally
+        {
+            await db.Lessons
+                .Where(l => l.Id == overridden.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.AiLessonKey, originalOverride));
+            await db.Lessons
+                .Where(l => l.Id == toBackfill.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.AiLessonKey, originalBackfill));
+            db.ChangeTracker.Clear();
+        }
+    }
+
+    private static string FindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "CodeBac.slnx")))
+            {
+                return dir.FullName;
+            }
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate repository root (CodeBac.slnx).");
+    }
+
+    [Fact]
     public async Task SeedAsync_SeedsMilestoneBadges_Idempotently()
     {
         await using var db = GetDbContext();

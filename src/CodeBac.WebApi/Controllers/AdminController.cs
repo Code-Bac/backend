@@ -310,6 +310,13 @@ public partial class AdminController : ControllerBase
             revisionIds));
     }
 
+    private static readonly string[] AllowedSummaryPdfFiles =
+    [
+        "ICT_AR__Sec1_Tr1.pdf",
+        "Programming-ArtificialIntelligence-Ar-EB-part1_compressed.pdf",
+        "Programming-ArtificialIntelligence-Ar-EB-part2_compressed.pdf"
+    ];
+
     // POST /api/v1/admin/ai/generate-summary
     // Dispatches textbook PDF summarization to summary_AI via the AI gateway and stores
     // the resulting lesson summary (plus optional glossary concepts) as pending_review revisions.
@@ -341,6 +348,13 @@ public partial class AdminController : ControllerBase
                 trimmed.Contains(':') || trimmed.Contains('\0'))
             {
                 errors["pdfFile"] = ["pdfFile must be a plain filename without path separators, drive letters, null bytes, or traversal."];
+            }
+            else if (!AllowedSummaryPdfFiles.Contains(trimmed, StringComparer.Ordinal))
+            {
+                errors["pdfFile"] =
+                [
+                    $"pdfFile must be one of the allowed textbook PDFs: {string.Join(", ", AllowedSummaryPdfFiles)}."
+                ];
             }
             else
             {

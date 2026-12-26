@@ -45,8 +45,9 @@ internal static partial class CurriculumContent
 
     private static SeedLesson L(
         string titleAr, string titleEn, string content,
-        SeedExercise[] Exercises, SeedQuestion[] Questions)
-        => new(titleAr, titleEn, content, Exercises, Questions);
+        SeedExercise[] Exercises, SeedQuestion[] Questions,
+        string? aiLessonKey = null)
+        => new(titleAr, titleEn, content, Exercises, Questions, AiLessonKey: aiLessonKey);
 
     private static SeedExercise E(
         string title, string description, string starter, string solution,
@@ -133,7 +134,8 @@ internal static partial class CurriculumContent
                     Q("لماذا تعد RAM أسرع من SSD في الوصول إلى البيانات؟", "Hard", ["لأن RAM إلكترونية ومؤقتة وقريبة من CPU", "لأن SSD لا يخزن بيانات", "لأن RAM تسع عددًا أكبر من الملفات دائمًا", "لأن SSD يعمل بدون كهرباء"], 0, "RAM أقرب إلى المعالج وتستخدم تقنية إلكترونية أسرع، لكنها مؤقتة."),
                     Q("أي مما يلي يمثل تسلسلًا صحيحًا لتحويل البيانات إلى معلومات؟", "Hard", ["جمع البيانات ← إدخالها ← معالجتها ← عرض النتائج", "عرض النتائج ← جمع البيانات ← إدخالها", "إدخال البيانات ← عرض النتائج ← معالجتها", "تخزين النتائج ← إدخال البيانات ← جمعها"], 0, "المعالجة تأتي بعد الإدخال وقبل عرض النتائج."),
                     Q("جهاز POS في متجر يقرأ الباركود ثم يحسب الإجمالي ويطبع الفاتورة. أي وصف يطابق ذلك؟", "Hard", ["إدخال بالباركود، معالجة، ثم إخراج مطبوع", "تخزين فقط دون إدخال", "إخراج فقط دون معالجة", "معالجة دون إدخال أو إخراج"], 0, "الباركود إدخال، والحساب معالجة، والفاتورة إخراج.")
-                ]),
+                ],
+                aiLessonKey: "بنية الكمبيوتر"),
             L(
                 "الدرس الثاني: وحدات الإدخال والإخراج",
                 "Lesson 2: Input and Output Devices",

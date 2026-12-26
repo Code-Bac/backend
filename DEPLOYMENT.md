@@ -12,6 +12,9 @@ verification, cold-start behaviour and the defense artifacts.
 - Neon project (already used for development) and its **pooled** connection string.
 - A sandboxed Python runner service exposing `POST /run` (the API refuses in-process
   execution outside Development — see §5).
+- The CodeBac AI Gateway (`ai-gateway/`) deployed from the same blueprint, plus private
+  upstream AI services (tutor / code review / summary / QGEN or OpenAI-compatible LLM) —
+  see §6.
 - `Docker` (optional, for a local image smoke test) and the .NET 10 SDK.
 
 ---
@@ -70,13 +73,17 @@ connection string for local development. Integration tests require
    | `Jwt__Key` | 64+ random characters (`openssl rand -base64 48`) — must be **different** from the local dev key |
    | `Runner__BaseUrl` | `https://codebac-runner.onrender.com` (sandboxed Python service) |
    | `Runner__InternalKey` | Shared 32+ char secret matching `RUNNER_INTERNAL_KEY` on `codebac-runner` |
-   | `AiService__BaseUrl` | `https://<codebac-ai-host>` (external RAG Tutor service; optional — tutor degrades to `503` if unset) |
-   | `AiService__InternalKey` | Shared secret matching `codebac-ai`'s `X-Internal-Key` (optional) |
+   | `AiService__BaseUrl` | `https://<codebac-ai-gateway>.onrender.com` (CodeBac AI Gateway created by `render.yaml`; optional — AI endpoints degrade to `503` if unset) |
+   | `AiService__InternalKey` | Shared secret matching `AI_GATEWAY_INTERNAL_KEY` on `codebac-ai-gateway` |
+   | `AI_GATEWAY_INTERNAL_KEY` (`codebac-ai-gateway`) | Same secret as `AiService__InternalKey` on `codebac-api` |
+   | `TUTOR_SERVICE_URL`, `REVIEW_SERVICE_URL`, `SUMMARY_SERVICE_URL`, `QGEN_SERVICE_URL` (`codebac-ai-gateway`) | Private upstream AI service URLs / optional QGEN service (never expose these directly to the backend or public internet) |
+   | `QGEN_LLM_BASE_URL`, `QGEN_LLM_API_KEY`, `QGEN_LLM_MODEL` (`codebac-ai-gateway`) | Optional OpenAI-compatible LLM config when `QGEN_SERVICE_URL` is not set (see §6) |
    | `RUNNER_INTERNAL_KEY` (`codebac-runner`) | Same secret as `Runner__InternalKey` on `codebac-api` |
 
-4. Deploy. Render builds `Dockerfile` and `runner/Dockerfile` (both ship container
-   `HEALTHCHECK` probes on `/health`) and probes `GET /health` (also exposed as
-   `/api/v1/health`).
+4. Deploy. Render builds `Dockerfile`, `runner/Dockerfile`, and `ai-gateway/Dockerfile`
+   (all ship container `HEALTHCHECK` probes on `/health`) and probes `GET /health`
+   (also exposed as `/api/v1/health`). The gateway listens on port `8200`; set
+   `AiService__BaseUrl` to the gateway's Render URL after the first deploy.
 5. First boot applies pending EF Core migrations automatically because
    `Database__AutoMigrate=true` (opt-in; `false` by default in `appsettings.json`)
    and then runs `CurriculumSeeder` because `Seed__Curriculum=true`:
@@ -171,6 +178,9 @@ Never run integration tests against the demo database (`TestConfiguration` requi
    `EXERCISE_SUBMISSIONS` → `EXERCISE_TEST_CASES` → `HINTS` → `EXERCISES`, `QUIZ_ANSWERS` → `QUIZ_ATTEMPTS` → `MOCK_EXAM_ANSWERS` → `MOCK_EXAM_ATTEMPTS` → `QUIZ_QUESTIONS` → `QUIZZES` → `MOCK_EXAM_QUESTIONS` → `MOCK_EXAMS` → `QUESTIONS`, `PROGRESS`, `LEARNING_RECOMMENDATIONS`, `LESSON_GLOSSARY_TERMS` → `GLOSSARY_TERMS` → `LEARNING_RESOURCES` → `SUMMARIES` → `LESSONS` → `UNITS` → `SUBJECTS`, `POINTS_TRANSACTIONS`, `STUDENT_BADGES`, `STREAKS`, `AI_INTERACTIONS`, `CONTENT_REVIEWS` → `CONTENT_REVISIONS`, `COMMUNITY_ANSWERS` → `COMMUNITY_POSTS`, `AUDIT_LOGS`.
 3. Run `dotnet ef database update --project src/CodeBac.Infrastructure --startup-project src/CodeBac.WebApi --connection "<DEMO_CONNECTION>"`.
 4. Start the API once with `Seed__Curriculum=true` (`ASPNETCORE_ENVIRONMENT=Development` also seeds when `SUBJECTS` is empty) and smoke-test `/health` + `GET /api/v1/subjects` (expects 1 subject, 13 units, 39 lessons, 585 questions, 65 glossary terms).
+   Re-running the seeder against an existing seeded subject is idempotent and backfills
+   `Lesson.AiLessonKey` only where the column is null/empty (8 mapped lessons; 31 left
+   `null`); admin-authored `AiLessonKey` overrides are never overwritten.
 
 ---
 
@@ -253,7 +263,81 @@ to the in-process local executor (no sandbox, Development only). Set
 
 ---
 
-## 6. Defense artifacts
+## 6. AI Gateway in production
+
+`render.yaml` defines three services: `codebac-api`, `codebac-runner`, and
+`codebac-ai-gateway` (Docker, `ai-gateway/Dockerfile`, port `8200`, health `/health`).
+`codebac-ai-gateway` is the **single integration boundary** between `CodeBac.Backend`
+and the AI team's microservices — do not point the backend directly at upstream AI
+services, expose upstream services publicly, or commit real upstream URLs/keys.
+
+### Wiring
+
+| Side | Config key | Value |
+|---|---|---|
+| API (`codebac-api`) | `AiService__BaseUrl` | `https://<codebac-ai-gateway>.onrender.com` |
+| API (`codebac-api`) | `AiService__InternalKey` | Shared 32+ char secret |
+| API (`codebac-api`) | `AiService__TimeoutSeconds` | `80` (tutor / review / summary) |
+| API (`codebac-api`) | `AiService__QuestionGenerationTimeoutSeconds` | `150` |
+| API (`codebac-api`) | `Content__ReindexQueueEnabled` | `false` (re-index marker producer disabled by default; table retained) |
+| Gateway (`codebac-ai-gateway`) | `AI_GATEWAY_INTERNAL_KEY` | Same secret as `AiService__InternalKey` above |
+| Gateway (`codebac-ai-gateway`) | `TUTOR_SERVICE_URL`, `REVIEW_SERVICE_URL`, `SUMMARY_SERVICE_URL` | Private/internal upstream AI service URLs |
+| Gateway (`codebac-ai-gateway`) | `QGEN_SERVICE_URL` or `QGEN_LLM_BASE_URL` / `QGEN_LLM_API_KEY` / `QGEN_LLM_MODEL` | Dedicated question-generation service or OpenAI-compatible LLM |
+| Gateway (`codebac-ai-gateway`) | `TUTOR_TIMEOUT`, `REVIEW_TIMEOUT`, `SUMMARY_TIMEOUT`, `QGEN_TIMEOUT` | `60`, `60`, `60`, `110` seconds |
+
+The backend timeouts deliberately exceed the gateway's upstream deadlines so the
+gateway returns a structured `503` within the API request window instead of the API
+timing out first:
+
+| Operation | Gateway timeout | Backend timeout |
+|---|---:|---:|
+| Tutor / code review / PDF summary | `60s` | `80s` (`AiService:TimeoutSeconds`) |
+| Question generation | `110s` | `150s` (`AiService:QuestionGenerationTimeoutSeconds`) |
+
+### Guardrails and defaults
+
+- **Summary PDF allowlist:** `summary_AI` and the gateway accept only
+  `ICT_AR__Sec1_Tr1.pdf`, `Programming-ArtificialIntelligence-Ar-EB-part1_compressed.pdf`,
+  and `Programming-ArtificialIntelligence-Ar-EB-part2_compressed.pdf`; omitting
+  `pdfFile` defaults to `ICT_AR__Sec1_Tr1.pdf`. Non-allowlisted plain filenames return
+  `400`; traversal / path separators / drive letters / null bytes return `422`.
+- **Incorrect-submission AI review:** hints remain enabled for incorrect submissions,
+  but AI code review is **on-demand**, not auto-triggered, for incorrect submissions.
+  The student calls `POST /api/v1/exercises/{id}/submissions/{submissionId}/review`
+  (guardrails: shared `ai` rate-limit policy, atomic single-flight `PENDING`
+  transition, enqueue only on the winning transition, worker retry cap `3`).
+  Correct submissions still auto-trigger review on submit.
+- **Re-index queue:** `Content:ReindexQueueEnabled` defaults to `false` in
+  `appsettings.json` and `render.yaml`; `ReviewController` skips inserting
+  `ContentReindexQueue` marker rows when disabled. No schema/table drop is required —
+  keeping the table is intentional for a future worker.
+- **Seeding `AiLessonKey`:** 8 of 39 seeded lessons map to exact `chunks.json` lesson
+  titles; the remaining 31 stay `null`. Re-running `CurriculumSeeder` on an existing
+  subject backfills null/empty values only, preserving admin edits.
+
+Deploy steps: after the first Blueprint deploy, copy the `codebac-ai-gateway` URL into
+`AiService__BaseUrl` on `codebac-api`, set the matching shared secret on both services
+(`AiService__InternalKey` / `AI_GATEWAY_INTERNAL_KEY`), and fill the private upstream
+URLs and/or `QGEN_LLM_*` values on `codebac-ai-gateway`. Verify
+`https://<codebac-ai-gateway>.onrender.com/health` returns healthy, then run
+`./scripts/smoke-test-ai.ps1` against the deployed API.
+
+### Local development
+
+```powershell
+# Starts tutor (:8000), code review (:8001), summary (:8002 optional), and gateway (:8200).
+.\scripts\run-ai-stack.ps1 -SkipSummary
+# Optional live end-to-end check:
+.\scripts\smoke-test-ai.ps1 -BaseUrl http://127.0.0.1:5118 -GatewayUrl http://127.0.0.1:8200
+```
+
+Local `appsettings.Local.json` (gitignored) points `AiService:BaseUrl` at
+`http://127.0.0.1:8200` with a matching dev `InternalKey` (empty by default for local
+dev). Never commit real secrets; copy `.env.example` for local reference only.
+
+---
+
+## 7. Defense artifacts
 
 Committed under `artifacts/` (the repo `.gitignore` explicitly re-includes it):
 
@@ -307,7 +391,7 @@ guards and migration-history checks).
 
 ---
 
-## 7. Load tests
+## 8. Load tests
 
 See [`tests/load/README.md`](tests/load/README.md). Targets are browse P95 < 150 ms
 and dashboard P95 < 400 ms; record each run in
@@ -315,7 +399,7 @@ and dashboard P95 < 400 ms; record each run in
 
 ---
 
-## 8. Local Docker smoke test
+## 9. Local Docker smoke test
 
 ```bash
 docker build -t codebac-api .

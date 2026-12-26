@@ -46,6 +46,16 @@ from translators import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ai_gateway")
 
+# Mirror summary_AI's strict textbook PDF allowlist; never let arbitrary filenames reach upstream.
+DEFAULT_PDF_FILE = "ICT_AR__Sec1_Tr1.pdf"
+ALLOWED_PDFS = frozenset(
+    {
+        "ICT_AR__Sec1_Tr1.pdf",
+        "Programming-ArtificialIntelligence-Ar-EB-part1_compressed.pdf",
+        "Programming-ArtificialIntelligence-Ar-EB-part2_compressed.pdf",
+    }
+)
+
 
 class CamelModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -389,13 +399,23 @@ def create_app(
         if body.start_page > body.end_page:
             raise HTTPException(status_code=422, detail="startPage must be less than or equal to endPage.")
 
+        pdf_file = body.pdf_file or DEFAULT_PDF_FILE
+        if pdf_file not in ALLOWED_PDFS:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "pdfFile must be one of the allowed textbook PDFs: "
+                    + ", ".join(sorted(ALLOWED_PDFS))
+                ),
+            )
+
         payload = build_summary_upstream_payload(
             subject=body.subject,
             unit=body.unit,
             lesson_title=body.lesson_title,
             start_page=body.start_page,
             end_page=body.end_page,
-            pdf_file=body.pdf_file,
+            pdf_file=pdf_file,
         )
         raw = await send_upstream(
             request, "POST", cfg.summary_service_url, "/api/ai/summarize-pdf", cfg.summary_timeout, payload

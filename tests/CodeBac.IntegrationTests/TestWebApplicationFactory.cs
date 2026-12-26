@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -50,9 +51,20 @@ public class TestAuthHandler : AuthenticationHandler<AuthenticationSchemeOptions
 
 public class TestWebApplicationFactory : WebApplicationFactory<Program>
 {
+    protected virtual bool ReindexQueueEnabled => true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         TestConfiguration.ApplyHostOverrides(builder);
+        builder.ConfigureAppConfiguration((_, config) =>
+        {
+            // Existing governance tests assert re-index marker writing; production defaults
+            // to disabled via appsettings.json (Content:ReindexQueueEnabled = false).
+            config.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Content:ReindexQueueEnabled"] = ReindexQueueEnabled ? "true" : "false"
+            });
+        });
 
         // Integration tests write real rows, so they must never touch the demo database
         // by accident. appsettings.Local.json selects DatabaseProvider=Neon and is appended
@@ -90,4 +102,13 @@ public class TestWebApplicationFactory : WebApplicationFactory<Program>
         client.DefaultRequestHeaders.Add("X-Test-Role", role);
         return client;
     }
+}
+
+/// <summary>
+/// Test host variant with the production default (<c>Content:ReindexQueueEnabled=false</c>)
+/// so approval flows can assert that no re-index marker rows are written.
+/// </summary>
+public sealed class DisabledReindexTestWebApplicationFactory : TestWebApplicationFactory
+{
+    protected override bool ReindexQueueEnabled => false;
 }

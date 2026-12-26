@@ -90,6 +90,46 @@ public class ReindexMarkerTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task Approval_WhenQueueDisabled_ApprovesWithoutWritingMarker()
+    {
+        Guid adminId;
+        Guid reviewerId;
+        ContentTypeTestMatrix.Prerequisites prereqs;
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            adminId = await ContentTypeTestMatrix.SeedUserAsync(db, UserRole.Admin, "reindex-off");
+            reviewerId = await ContentTypeTestMatrix.SeedUserAsync(db, UserRole.Reviewer, "reindex-off");
+            prereqs = await ContentTypeTestMatrix.SeedPrerequisitesAsync(db);
+        }
+
+        await using var app = new DisabledReindexTestWebApplicationFactory();
+
+        var adminClient = app.CreateAuthenticatedClient(adminId, "admin");
+        var reviewerClient = app.CreateAuthenticatedClient(reviewerId, "reviewer");
+        var token = $"reindexoff_{Guid.NewGuid():N}";
+
+        var createResp = await adminClient.PostAsJsonAsync(
+            "/api/v1/admin/content/lesson",
+            ContentTypeTestMatrix.BuildCreatePayload("lesson", prereqs, token));
+        createResp.StatusCode.Should().Be(HttpStatusCode.Created);
+        var createRev = await createResp.Content.ReadFromJsonAsync<RevisionSummaryDto>(TestJson.Options);
+
+        (await reviewerClient.PostAsJsonAsync(
+                $"/api/v1/review/revisions/{createRev!.RevisionId}/approve",
+                new { comments = "queue disabled" }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        using var verifyScope = app.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var approved = await verifyDb.ContentRevisions.AsNoTracking().SingleAsync(r => r.Id == createRev.RevisionId);
+        approved.Status.Should().Be(RevisionStatus.Approved);
+        approved.EntityId.Should().NotBeNull();
+        (await verifyDb.ContentReindexQueue.AsNoTracking().CountAsync(q => q.RevisionId == createRev.RevisionId))
+            .Should().Be(0, "the disabled queue producer must not insert marker rows");
+    }
+
+    [Fact]
     public async Task RolledBackApproval_WritesNoMarker()
     {
         Guid adminId;

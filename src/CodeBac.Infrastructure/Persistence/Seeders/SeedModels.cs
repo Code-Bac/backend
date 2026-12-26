@@ -24,7 +24,8 @@ internal sealed record SeedLesson(
     SeedExercise[] Exercises,
     SeedQuestion[] Questions,
     string? TextbookReference = null,
-    int? EstimatedDuration = null);
+    int? EstimatedDuration = null,
+    string? AiLessonKey = null);
 
 internal sealed record SeedExercise(
     string Title,

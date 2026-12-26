@@ -279,6 +279,20 @@ public class DeploymentReadinessTests : IClassFixture<TestWebApplicationFactory>
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Production");
+            // UseSetting feeds host configuration before Program.cs validates its startup
+            // connection string; ConfigureAppConfiguration callbacks run too late for that read.
+            builder.UseSetting("DatabaseProvider", "DefaultConnection");
+            builder.UseSetting("ConnectionStrings:DefaultConnection", _connectionString);
+            builder.UseSetting("Database:AutoMigrate", "true");
+            builder.UseSetting("Seed:Curriculum", "false");
+            builder.UseSetting("Jwt:Key", "Integration_Test_Signing_Key_For_Jwt_Verification_Min_32_Bytes!");
+            builder.UseSetting("Jwt:Issuer", "CodeBacApi");
+            builder.UseSetting("Jwt:Audience", "CodeBacClient");
+            builder.UseSetting("Jwt:ExpiresMinutes", "30");
+            builder.UseSetting("Runner:BaseUrl", "http://localhost:8199");
+            builder.UseSetting("Runner:InternalKey", "test-runner-key");
+            builder.UseSetting("AiService:BaseUrl", "http://localhost:8198");
+            builder.UseSetting("AiService:InternalKey", "test-ai-key");
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>

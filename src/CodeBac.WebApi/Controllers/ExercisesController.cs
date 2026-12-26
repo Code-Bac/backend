@@ -9,6 +9,7 @@ using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
@@ -164,15 +165,13 @@ public class ExercisesController : ControllerBase
                 s.Status.ToString(),
                 s.IsCorrect,
                 s.SubmittedCode,
-                !s.IsCorrect
-                    ? "unavailable"
-                    : s.AiFeedback == ExerciseSubmission.AiFeedbackPending
-                        || s.AiFeedback == ExerciseSubmission.AiFeedbackProcessing
-                        ? "pending"
-                        : string.IsNullOrWhiteSpace(s.AiFeedback)
-                            || s.AiFeedback == ExerciseSubmission.AiFeedbackUnavailable
-                            ? "unavailable"
-                            : "available",
+                s.AiFeedback == ExerciseSubmission.AiFeedbackPending
+                    || s.AiFeedback == ExerciseSubmission.AiFeedbackProcessing
+                    ? "pending"
+                    : string.IsNullOrWhiteSpace(s.AiFeedback)
+                        || s.AiFeedback == ExerciseSubmission.AiFeedbackUnavailable
+                        ? "unavailable"
+                        : "available",
                 s.SubmittedAt))
             .ToPagedResultAsync(page, pageSize, ct);
 
@@ -215,7 +214,7 @@ public class ExercisesController : ControllerBase
             submission.Status.ToString(),
             submission.IsCorrect,
             submission.SubmittedCode,
-            submission.IsCorrect ? submission.GetReviewState() : "unavailable",
+            submission.GetReviewState(),
             submission.SubmittedAt));
     }
 
@@ -241,7 +240,7 @@ public class ExercisesController : ControllerBase
         var row = await _db.ExerciseSubmissions
             .AsNoTracking()
             .Where(s => s.Id == submissionId && s.ExerciseId == id && s.StudentId == studentId)
-            .Select(s => new { s.Id, s.ExerciseId, s.IsCorrect, s.AiFeedback })
+            .Select(s => new { s.Id, s.ExerciseId, s.AiFeedback })
             .FirstOrDefaultAsync(ct);
 
         if (row is null)
@@ -249,9 +248,73 @@ public class ExercisesController : ControllerBase
             throw new NotFoundException("Submission", submissionId);
         }
 
-        var state = row.IsCorrect
-            ? ExerciseSubmission.GetReviewState(row.AiFeedback)
-            : "unavailable";
+        var state = ExerciseSubmission.GetReviewState(row.AiFeedback);
+        var decoded = state == "available"
+            ? CodeReviewFeedbackCodec.Parse(row.AiFeedback)
+            : null;
+        return Ok(new SubmissionReviewDto(
+            row.Id,
+            row.ExerciseId,
+            state,
+            decoded?.Feedback,
+            decoded?.LooksCorrect,
+            decoded?.Suggestions,
+            decoded?.SyntaxError));
+    }
+
+    // POST /api/v1/exercises/{id}/submissions/{submissionId}/review
+    // On-demand AI review for an incorrect submission: guarded by the shared AI rate-limit
+    // policy, single-flight DB conditional update, and worker retry cap. Repeated requests
+    // return the existing review state without triggering another LLM call.
+    [HttpPost("{id:guid}/submissions/{submissionId:guid}/review")]
+    [EnableRateLimiting("ai")]
+    public async Task<ActionResult<SubmissionReviewDto>> RequestSubmissionReview(
+        Guid id,
+        Guid submissionId,
+        CancellationToken ct = default)
+    {
+        var studentId = RequireStudentId();
+
+        var exerciseExists = await _db.Exercises
+            .AsNoTracking()
+            .WhereActive()
+            .AnyAsync(e => e.Id == id, ct);
+
+        if (!exerciseExists)
+        {
+            throw new NotFoundException("Exercise", id);
+        }
+
+        var requested = await _db.Database.ExecuteSqlInterpolatedAsync($@"
+            UPDATE ""EXERCISE_SUBMISSIONS""
+            SET ai_feedback = {ExerciseSubmission.AiFeedbackPending}
+            WHERE submission_id = {submissionId}
+              AND student_id = {studentId}
+              AND exercise_id = {id}
+              AND status = 'Completed'
+              AND is_correct = FALSE
+              AND ai_feedback IS NULL
+              AND ai_retry_count < {ExerciseSubmission.MaxAiRetries}", ct);
+
+        if (requested > 0)
+        {
+            // Enqueue only after the conditional update commits so duplicate/concurrent
+            // requests (which affect 0 rows) never enqueue a second job.
+            _aiFeedbackQueue.Enqueue(submissionId);
+        }
+
+        var row = await _db.ExerciseSubmissions
+            .AsNoTracking()
+            .Where(s => s.Id == submissionId && s.ExerciseId == id && s.StudentId == studentId)
+            .Select(s => new { s.Id, s.ExerciseId, s.AiFeedback })
+            .FirstOrDefaultAsync(ct);
+
+        if (row is null)
+        {
+            throw new NotFoundException("Submission", submissionId);
+        }
+
+        var state = ExerciseSubmission.GetReviewState(row.AiFeedback);
         var decoded = state == "available"
             ? CodeReviewFeedbackCodec.Parse(row.AiFeedback)
             : null;

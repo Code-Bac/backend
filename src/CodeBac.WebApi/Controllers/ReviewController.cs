@@ -10,6 +10,7 @@ using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace CodeBac.WebApi.Controllers;
 
@@ -29,6 +30,7 @@ public class ReviewController : ControllerBase
     private readonly ICurrentUserService _currentUser;
     private readonly IContentTypeRegistry _registry;
     private readonly TimeProvider _timeProvider;
+    private readonly bool _reindexQueueEnabled;
     private readonly ILogger<ReviewController> _logger;
 
     public ReviewController(
@@ -36,12 +38,14 @@ public class ReviewController : ControllerBase
         ICurrentUserService currentUser,
         IContentTypeRegistry registry,
         TimeProvider timeProvider,
+        IConfiguration configuration,
         ILogger<ReviewController> logger)
     {
         _db = db;
         _currentUser = currentUser;
         _registry = registry;
         _timeProvider = timeProvider;
+        _reindexQueueEnabled = configuration.GetValue<bool>("Content:ReindexQueueEnabled");
         _logger = logger;
     }
 
@@ -175,14 +179,17 @@ public class ReviewController : ControllerBase
             CreatedAt = now
         });
 
-        _db.ContentReindexQueue.Add(new ContentReindexQueue
+        if (_reindexQueueEnabled)
         {
-            EntityType = canonicalType,
-            EntityId = revision.EntityId!.Value,
-            RevisionId = revision.Id,
-            Status = "Pending",
-            CreatedAt = now
-        });
+            _db.ContentReindexQueue.Add(new ContentReindexQueue
+            {
+                EntityType = canonicalType,
+                EntityId = revision.EntityId!.Value,
+                RevisionId = revision.Id,
+                Status = "Pending",
+                CreatedAt = now
+            });
+        }
 
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);

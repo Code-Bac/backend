@@ -30,7 +30,8 @@ public class ExerciseSubmission : BaseEntity
     public Exercise Exercise { get; set; } = null!;
 
     public bool ShouldRequestAiReview() =>
-        Status == SubmissionStatus.Completed && IsCorrect;
+        Status == SubmissionStatus.Completed
+        && (IsCorrect || AiFeedback is AiFeedbackPending or AiFeedbackProcessing);
 
     public string GetReviewState() => GetReviewState(AiFeedback);
 

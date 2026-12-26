@@ -42,7 +42,7 @@ public class SummaryGenerationTests : IClassFixture<TestWebApplicationFactory>
 
         var resp = await adminClient.PostAsJsonAsync(
             "/api/v1/admin/ai/generate-summary",
-            new GenerateSummaryRequest(lessonId, StartPage: 10, EndPage: 14, PdfFile: "textbook.pdf", IncludeGlossary: true),
+            new GenerateSummaryRequest(lessonId, StartPage: 10, EndPage: 14, PdfFile: "Programming-ArtificialIntelligence-Ar-EB-part1_compressed.pdf", IncludeGlossary: true),
             TestJson.Options);
 
         resp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -61,7 +61,7 @@ public class SummaryGenerationTests : IClassFixture<TestWebApplicationFactory>
             reqDoc.RootElement.GetProperty("subject").GetString().Should().Be("البرمجة والذكاء الاصطناعي");
             reqDoc.RootElement.GetProperty("startPage").GetInt32().Should().Be(10);
             reqDoc.RootElement.GetProperty("endPage").GetInt32().Should().Be(14);
-            reqDoc.RootElement.GetProperty("pdfFile").GetString().Should().Be("textbook.pdf");
+            reqDoc.RootElement.GetProperty("pdfFile").GetString().Should().Be("Programming-ArtificialIntelligence-Ar-EB-part1_compressed.pdf");
         }
 
         // Before approval: pending revisions exist, nothing is live yet, and audit log is recorded
@@ -151,7 +151,9 @@ public class SummaryGenerationTests : IClassFixture<TestWebApplicationFactory>
             new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "../secret.pdf"),
             new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "dir\\file.pdf"),
             new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "C:file.pdf"),
-            new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "bad\0file.pdf")
+            new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "bad\0file.pdf"),
+            new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "../../etc/passwd"),
+            new GenerateSummaryRequest(lessonId, StartPage: 1, EndPage: 3, PdfFile: "not-allowed.pdf")
         })
         {
             var resp = await adminClient.PostAsJsonAsync("/api/v1/admin/ai/generate-summary", bad, TestJson.Options);

@@ -212,7 +212,7 @@ if (-not $SkipQuestionGen -and ($AdminToken -or ($AdminEmail -and $AdminPassword
         difficulty     = 'Medium'
     } | ConvertTo-Json
     $qgenResp = Invoke-RestMethod -Method Post -Uri "$base/api/v1/admin/ai/generate-questions" `
-        -Headers $adminHeaders -ContentType 'application/json' -Body $qgenBody -TimeoutSec 135
+        -Headers $adminHeaders -ContentType 'application/json' -Body $qgenBody -TimeoutSec 165
     if (-not $qgenResp.revisionIds -or $qgenResp.revisionsCreated -lt 1) {
         throw "Question generation returned zero revisions: $($qgenResp | ConvertTo-Json -Compress)"
     }

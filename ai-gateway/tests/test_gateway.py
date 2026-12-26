@@ -29,10 +29,10 @@ def _settings(**overrides) -> GatewaySettings:
         review_service_url="http://review.local:8001",
         summary_service_url="http://summary.local:8002",
         qgen_service_url="http://qgen.local:9000",
-        tutor_timeout=65.0,
-        review_timeout=65.0,
-        summary_timeout=65.0,
-        qgen_timeout=120.0,
+        tutor_timeout=60.0,
+        review_timeout=60.0,
+        summary_timeout=60.0,
+        qgen_timeout=110.0,
         health_timeout=3.0,
     )
     defaults.update(overrides)
@@ -762,6 +762,47 @@ def test_summarize_pdf_rejects_blank_fields_and_path_traversal():
             )
 
 
+def test_summarize_pdf_defaults_to_allowlisted_pdf_and_rejects_other_plain_filenames():
+    captured: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={"lesson_title": "L1", "summary": "s", "main_points": [], "key_concepts": []},
+        )
+
+    with _make_client(handler) as client:
+        ok_default = client.post(
+            "/internal/summarize-pdf",
+            json={"unit": "U1", "lessonTitle": "L1", "startPage": 1, "endPage": 2},
+        )
+        assert ok_default.status_code == 200
+        assert captured[-1]["pdf_file"] == "ICT_AR__Sec1_Tr1.pdf"
+
+        ok_part2 = client.post(
+            "/internal/summarize-pdf",
+            json={
+                "unit": "U1",
+                "lessonTitle": "L1",
+                "startPage": 1,
+                "endPage": 2,
+                "pdfFile": "Programming-ArtificialIntelligence-Ar-EB-part2_compressed.pdf",
+            },
+        )
+        assert ok_part2.status_code == 200
+        assert captured[-1]["pdf_file"] == "Programming-ArtificialIntelligence-Ar-EB-part2_compressed.pdf"
+
+        before = len(captured)
+        rejected = client.post(
+            "/internal/summarize-pdf",
+            json={"unit": "U1", "lessonTitle": "L1", "startPage": 1, "endPage": 2, "pdfFile": "other.pdf"},
+        )
+        assert rejected.status_code == 400
+        assert "allowed textbook PDFs" in rejected.json()["detail"]
+        assert len(captured) == before, "non-allowlisted PDF names must never reach upstream"
+
+
 def test_invalid_correlation_id_replaced_and_error_variants_mapped():
     seen: list[str | None] = []
 
@@ -797,9 +838,19 @@ def test_parse_float_rejects_nan_and_infinity(monkeypatch):
     from config import _parse_float
 
     monkeypatch.setenv("TUTOR_TIMEOUT", "nan")
-    assert _parse_float("TUTOR_TIMEOUT", 65.0) == 65.0
+    assert _parse_float("TUTOR_TIMEOUT", 60.0) == 60.0
     monkeypatch.setenv("TUTOR_TIMEOUT", "inf")
-    assert _parse_float("TUTOR_TIMEOUT", 65.0) == 65.0
+    assert _parse_float("TUTOR_TIMEOUT", 60.0) == 60.0
+
+
+def test_load_settings_default_timeouts(tmp_path: Path):
+    from config import load_settings
+
+    settings = load_settings(gateway_env_path=tmp_path / "missing.env", environ={})
+    assert settings.tutor_timeout == 60.0
+    assert settings.review_timeout == 60.0
+    assert settings.summary_timeout == 60.0
+    assert settings.qgen_timeout == 110.0
 
 
 def test_malformed_upstream_list_fields_do_not_crash():

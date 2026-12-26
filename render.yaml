@@ -1,7 +1,8 @@
 # Render blueprint for the CodeBac backend.
 # Deploy: Render Dashboard → New → Blueprint → select this repository.
 # Secrets (ConnectionStrings__DefaultConnection, Jwt__Key, Runner__BaseUrl,
-# Runner__InternalKey, AiService__BaseUrl, AiService__InternalKey, RUNNER_INTERNAL_KEY)
+# Runner__InternalKey, AiService__BaseUrl, AiService__InternalKey, RUNNER_INTERNAL_KEY,
+# AI_GATEWAY_INTERNAL_KEY, upstream service URLs, and QGEN_LLM_API_KEY)
 # are marked sync:false and must be filled in the Render dashboard — never commit them.
 
 services:
@@ -45,11 +46,22 @@ services:
         sync: false
       - key: Runner__InternalKey
         sync: false
-      # External codebac-ai RAG Tutor service (optional; tutor degrades gracefully to 503 if unset).
+      # CodeBac AI Gateway URL (the codebac-ai-gateway service below). Set this to
+      # https://<codebac-ai-gateway>.onrender.com after the first deploy; optional —
+      # AI features degrade gracefully to 503 if unset.
       - key: AiService__BaseUrl
         sync: false
+      # Shared secret: must equal AI_GATEWAY_INTERNAL_KEY on codebac-ai-gateway.
       - key: AiService__InternalKey
         sync: false
+      # Backend timeouts deliberately exceed the gateway's 60s/110s upstream budgets.
+      - key: AiService__TimeoutSeconds
+        value: "80"
+      - key: AiService__QuestionGenerationTimeoutSeconds
+        value: "150"
+      # Formal switch: disable the backend re-index marker producer (table kept for future worker).
+      - key: Content__ReindexQueueEnabled
+        value: "false"
       - key: Seed__Curriculum
         value: "true"
       - key: Cors__AllowedOrigins__0
@@ -79,3 +91,53 @@ services:
         value: "1" # fail closed if unshare(1) is unavailable
       - key: RUNNER_MAX_CONCURRENT
         value: "2"
+
+  # Unified AI Gateway adapter (see ai-gateway/README.md). This is the ONLY public
+  # integration boundary for AI calls: the backend calls this service, and the
+  # upstream AI microservices (tutor/review/summary/QGEN) remain private/internal.
+  - type: web
+    name: codebac-ai-gateway
+    runtime: docker
+    dockerfilePath: ./ai-gateway/Dockerfile
+    dockerContext: ./ai-gateway
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Render routes traffic to this port; matches ai-gateway/Dockerfile EXPOSE 8200.
+      - key: PORT
+        value: "8200"
+      # Shared secret: must equal AiService__InternalKey on codebac-api above.
+      - key: AI_GATEWAY_INTERNAL_KEY
+        sync: false
+      # Private/internal upstream AI service URLs (never expose these directly to backend/public).
+      - key: TUTOR_SERVICE_URL
+        sync: false
+      - key: REVIEW_SERVICE_URL
+        sync: false
+      - key: SUMMARY_SERVICE_URL
+        sync: false
+      # Optional dedicated question-generator HTTP service; takes precedence over QGEN_LLM_*.
+      - key: QGEN_SERVICE_URL
+        sync: false
+      # Alternatively configure an OpenAI-compatible LLM for question generation.
+      - key: QGEN_LLM_BASE_URL
+        sync: false
+      - key: QGEN_LLM_API_KEY
+        sync: false
+      - key: QGEN_LLM_MODEL
+        sync: false
+      - key: QGEN_LLM_TEMPERATURE
+        value: "0.3"
+      # Gateway deadlines stay below backend AiService timeouts (80s / 150s).
+      - key: TUTOR_TIMEOUT
+        value: "60"
+      - key: REVIEW_TIMEOUT
+        value: "60"
+      - key: SUMMARY_TIMEOUT
+        value: "60"
+      - key: QGEN_TIMEOUT
+        value: "110"
+      - key: HEALTH_TIMEOUT
+        value: "3"

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.DTOs.Exercises;
 using CodeBac.Application.Interfaces;
@@ -239,6 +240,86 @@ public class CodeReviewTests : IClassFixture<TestWebApplicationFactory>
         var reviewDto = await reviewResp.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
         reviewDto!.Status.Should().Be("unavailable");
         reviewDto.Feedback.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task WrongSubmission_OnDemandReview_IsSingleFlightAndAvailableAfterWorker()
+    {
+        var fakeHandler = new FakeAiHandler();
+        await using var app = CreateFactoryWithFakeAi(fakeHandler);
+        var worker = ActivatorUtilities.CreateInstance<AiFeedbackWorker>(app.Services);
+        await DrainPendingJobsAsync(worker);
+        fakeHandler.CapturedRequests.Clear();
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+        var (studentId, studentEmail, exercise) = await SeedExerciseAsync(db);
+        var client = CreateStudentClient(app, studentId, studentEmail);
+
+        var submitResp = await client.PostAsJsonAsync(
+            $"/api/v1/exercises/{exercise.Id}/submit",
+            new SubmitExerciseRequest(WrongSumCode));
+        submitResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var submitDto = await submitResp.Content.ReadFromJsonAsync<SubmissionResultDto>(TestJson.Options);
+        submitDto!.IsCorrect.Should().BeFalse();
+
+        // Before on-demand request: wrong submission stays unrequested and unclaimed.
+        (await worker.ProcessNextJobAsync()).Should().BeFalse();
+        fakeHandler.CapturedRequests.Should().BeEmpty();
+
+        // First on-demand request transitions wrong row to PENDING and returns pending.
+        var firstRequest = await client.PostAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submitDto.SubmissionId}/review", null);
+        firstRequest.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstDto = await firstRequest.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        firstDto!.Status.Should().Be("pending");
+
+        // Repeated on-demand requests are no-ops and do not enqueue extra jobs.
+        var secondRequest = await client.PostAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submitDto.SubmissionId}/review", null);
+        secondRequest.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await secondRequest.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options))!.Status
+            .Should().Be("pending");
+
+        fakeHandler.CapturedRequests.Should().BeEmpty("no LLM call happens until the worker claims the job");
+
+        // Worker claims and reviews the incorrect submission once.
+        (await worker.ProcessNextJobAsync()).Should().BeTrue();
+        (await worker.ProcessNextJobAsync()).Should().BeFalse();
+
+        var aiCall = fakeHandler.CapturedRequests.Should().ContainSingle(r =>
+            r.Method == HttpMethod.Post && r.Path == "/internal/code-review").Subject;
+        using (var reqDoc = JsonDocument.Parse(aiCall.Body!))
+        {
+            reqDoc.RootElement.GetProperty("sourceCode").GetString().Should().Be(WrongSumCode);
+        }
+
+        var reviewResp = await client.GetAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submitDto.SubmissionId}/review");
+        reviewResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var reviewDto = await reviewResp.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        reviewDto!.Status.Should().Be("available");
+        reviewDto.Feedback.Should().Contain("Good structure");
+
+        // History/detail endpoints no longer mask incorrect submissions as unavailable.
+        var detailResp = await client.GetAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submitDto.SubmissionId}");
+        var detail = await detailResp.Content.ReadFromJsonAsync<SubmissionHistoryItemDto>(TestJson.Options);
+        detail!.ReviewState.Should().Be("available");
+
+        var history = await client.GetFromJsonAsync<PagedResult<SubmissionHistoryItemDto>>(
+            $"/api/v1/exercises/{exercise.Id}/submissions?page=1&pageSize=20", TestJson.Options);
+        history!.Items.Single(i => i.SubmissionId == submitDto.SubmissionId).ReviewState.Should().Be("available");
+
+        // Requesting again after completion returns existing feedback without another LLM call.
+        var afterRequest = await client.PostAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{submitDto.SubmissionId}/review", null);
+        afterRequest.StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterDto = await afterRequest.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        afterDto!.Status.Should().Be("available");
+        afterDto.Feedback.Should().Contain("Good structure");
+        (await worker.ProcessNextJobAsync()).Should().BeFalse();
+        fakeHandler.CapturedRequests.Count(r => r.Path == "/internal/code-review").Should().Be(1);
     }
 
     [Fact]

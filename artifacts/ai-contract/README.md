@@ -27,8 +27,8 @@ This document defines the unified HTTP/JSON contract between `CodeBac.Backend` (
 - **Authentication header:** `X-Internal-Key: <AiService:InternalKey>` sent on outbound calls when configured and validated in `ai-gateway` using UTF-8 constant-time `hmac.compare_digest` (never logged).
 - **Correlation header:** `X-Correlation-Id: <correlation-id>` forwarded on every request (printable ASCII only).
 - **Timeouts & retries:**
-  - `AiService:TimeoutSeconds` defaults to `65` seconds.
-  - `AiService:QuestionGenerationTimeoutSeconds` is set to `120` seconds in `appsettings.json` (nullable in `AiServiceOptions`; falls back to `max(90, TimeoutSeconds)` if unset).
+  - `AiService:TimeoutSeconds` defaults to `80` seconds (backend); gateway upstream deadlines default to `60s` for tutor/code-review/summary so the gateway times out first with a structured `503`.
+  - `AiService:QuestionGenerationTimeoutSeconds` is set to `150` seconds in `appsettings.json` (nullable in `AiServiceOptions`; falls back to `max(150, TimeoutSeconds)` if unset); gateway `QGEN_TIMEOUT` defaults to `110s`.
   - `AiService:MaxRetryAttempts` defaults to `0` for slow LLM calls.
   - Per-operation timeouts execute inside Polly's `TimeoutGenerator` via `AiErrorParser.RequestTimeoutKey`.
   - `503` responses whose `detail.code` is `rate_limit`, `auth`, or `not_configured` are never retried.
@@ -137,7 +137,7 @@ This document defines the unified HTTP/JSON contract between `CodeBac.Backend` (
 }
 ```
 
-*(Backend stores structured reviews as compact JSON in `EXERCISE_SUBMISSIONS.ai_feedback` via `CodeReviewFeedbackCodec`, keeping legacy plain-text rows readable with zero DB migration.)*
+*(Backend stores structured reviews as compact JSON in `EXERCISE_SUBMISSIONS.ai_feedback` via `CodeReviewFeedbackCodec`, keeping legacy plain-text rows readable with zero DB migration. Correct submissions auto-trigger review on submit; incorrect submissions are reviewed on demand only via `POST /api/v1/exercises/{id}/submissions/{submissionId}/review`, which is rate-limited and single-flight with a max of 3 worker retries.)*
 
 ---
 
@@ -224,9 +224,15 @@ This document defines the unified HTTP/JSON contract between `CodeBac.Backend` (
   "lessonTitle": "درس التشفير",
   "startPage": 10,
   "endPage": 14,
-  "pdfFile": "textbook.pdf"
+  "pdfFile": "ICT_AR__Sec1_Tr1.pdf"
 }
 ```
+
+> PDF allowlist (mirrored in `summary_AI`, `ai-gateway`, and the backend admin endpoint): only
+> `ICT_AR__Sec1_Tr1.pdf`, `Programming-ArtificialIntelligence-Ar-EB-part1_compressed.pdf`, and
+> `Programming-ArtificialIntelligence-Ar-EB-part2_compressed.pdf` are accepted; omitting
+> `pdfFile` defaults to `ICT_AR__Sec1_Tr1.pdf`. Other plain filenames return `400`;
+> traversal/path-separator/drive-letter/null-byte values return `422`.
 
 **Response (`200 OK`)**
 ```json

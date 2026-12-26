@@ -63,10 +63,11 @@ public static class CurriculumSeeder
 
         if (subjectExists)
         {
+            var backfilled = await BackfillAiLessonKeysAsync(db, content, ct);
             await tx.CommitAsync(ct);
             logger?.LogInformation(
-                "Curriculum seed skipped: subject '{TitleEn}' already exists. Badges added: {BadgesAdded}.",
-                content.TitleEn, badgesAdded);
+                "Curriculum seed skipped: subject '{TitleEn}' already exists. Badges added: {BadgesAdded}. AiLessonKeys backfilled: {Backfilled}.",
+                content.TitleEn, badgesAdded, backfilled);
             return new SeedResult(false, badgesAdded, 0, 0, 0, 0, 0);
         }
 
@@ -136,6 +137,7 @@ public static class CurriculumSeeder
                     TitleEn = lessonDef.TitleEn,
                     Content = lessonDef.ContentMarkdown,
                     TextbookReference = lessonDef.TextbookReference,
+                    AiLessonKey = lessonDef.AiLessonKey,
                     EstimatedDuration = lessonDef.EstimatedDuration,
                     OrderIndex = lessonIndex + 1,
                     CreatedAt = now
@@ -278,6 +280,71 @@ public static class CurriculumSeeder
 
         return new SeedResult(
             true, badgesAdded, unitCount, lessonCount, exerciseCount, questionCount, glossaryTermCount);
+    }
+
+    /// <summary>
+    /// Backfills <see cref="Lesson.AiLessonKey"/> for the existing seeded subject without
+    /// overwriting admin-authored values. Only mapped lessons with a null/empty key are filled.
+    /// </summary>
+    private static async Task<int> BackfillAiLessonKeysAsync(
+        CodeBacDbContext db,
+        SeedSubject content,
+        CancellationToken ct)
+    {
+        var mapped = content.Units
+            .SelectMany(u => u.Lessons)
+            .Where(l => !string.IsNullOrWhiteSpace(l.AiLessonKey))
+            .GroupBy(l => l.TitleAr, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().AiLessonKey!, StringComparer.Ordinal);
+
+        if (mapped.Count == 0)
+        {
+            return 0;
+        }
+
+        var subjectId = await db.Subjects
+            .IgnoreQueryFilters()
+            .Where(s => s.TitleEn == content.TitleEn)
+            .Select(s => s.Id)
+            .FirstOrDefaultAsync(ct);
+
+        if (subjectId == Guid.Empty)
+        {
+            return 0;
+        }
+
+        var unitIds = await db.Units
+            .IgnoreQueryFilters()
+            .Where(u => u.SubjectId == subjectId)
+            .Select(u => u.Id)
+            .ToListAsync(ct);
+
+        var lessons = await db.Lessons
+            .IgnoreQueryFilters()
+            .Where(l => unitIds.Contains(l.UnitId))
+            .ToListAsync(ct);
+
+        var updated = 0;
+        foreach (var lesson in lessons)
+        {
+            if (!string.IsNullOrWhiteSpace(lesson.AiLessonKey))
+            {
+                continue;
+            }
+
+            if (mapped.TryGetValue(lesson.TitleAr, out var aiLessonKey))
+            {
+                lesson.AiLessonKey = aiLessonKey;
+                updated++;
+            }
+        }
+
+        if (updated > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
+        return updated;
     }
 
     private static async Task<int> SeedBadgesAsync(CodeBacDbContext db, CancellationToken ct)

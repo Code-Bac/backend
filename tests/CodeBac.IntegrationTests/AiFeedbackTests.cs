@@ -166,6 +166,84 @@ public class AiFeedbackTests : IClassFixture<TestWebApplicationFactory>
     }
 
     [Fact]
+    public async Task WrongSubmission_OnDemandReview_EnqueuesOnce()
+    {
+        var (app, spyQueue, _) = CreateIsolatedFactory(runWorker: false);
+        await using var _ = app;
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        var (studentId, exercise) = await SeedExerciseAsync(db);
+        var client = CreateStudentClient(app, studentId);
+
+        var resp = await client.PostAsJsonAsync(
+            $"/api/v1/exercises/{exercise.Id}/submit",
+            new SubmitExerciseRequest(WrongSumCode));
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await resp.Content.ReadFromJsonAsync<SubmissionResultDto>(TestJson.Options);
+        dto!.IsCorrect.Should().BeFalse();
+        spyQueue.EnqueuedIds.Should().BeEmpty("incorrect submissions must not auto-trigger AI review");
+
+        var first = await client.PostAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{dto.SubmissionId}/review", null);
+        first.StatusCode.Should().Be(HttpStatusCode.OK);
+        var firstDto = await first.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        firstDto!.Status.Should().Be("pending");
+        spyQueue.EnqueuedIds.Count(id => id == dto.SubmissionId).Should().Be(1);
+
+        var second = await client.PostAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{dto.SubmissionId}/review", null);
+        second.StatusCode.Should().Be(HttpStatusCode.OK);
+        var secondDto = await second.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        secondDto!.Status.Should().Be("pending");
+        spyQueue.EnqueuedIds.Count(id => id == dto.SubmissionId).Should().Be(1,
+            "repeated requests must be single-flight and must not enqueue another job");
+
+        var submission = await db.ExerciseSubmissions.AsNoTracking()
+            .SingleAsync(s => s.Id == dto.SubmissionId);
+        submission.AiFeedback.Should().Be("PENDING");
+    }
+
+    [Fact]
+    public async Task WrongSubmission_OnDemandReview_DoesNotReviveExhaustedFeedback()
+    {
+        var (app, spyQueue, _) = CreateIsolatedFactory(runWorker: false);
+        await using var _ = app;
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        var (studentId, exercise) = await SeedExerciseAsync(db);
+        var exhausted = new ExerciseSubmission
+        {
+            Id = Guid.NewGuid(),
+            StudentId = studentId,
+            ExerciseId = exercise.Id,
+            SubmittedCode = WrongSumCode,
+            Status = SubmissionStatus.Completed,
+            AttemptNumber = 1,
+            IsCorrect = false,
+            AiFeedback = ExerciseSubmission.AiFeedbackUnavailable,
+            AiRetryCount = ExerciseSubmission.MaxAiRetries,
+            SubmittedAt = DateTime.UtcNow,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.ExerciseSubmissions.Add(exhausted);
+        await db.SaveChangesAsync();
+
+        var client = CreateStudentClient(app, studentId);
+        var resp = await client.PostAsync(
+            $"/api/v1/exercises/{exercise.Id}/submissions/{exhausted.Id}/review", null);
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var dto = await resp.Content.ReadFromJsonAsync<SubmissionReviewDto>(TestJson.Options);
+        dto!.Status.Should().Be("unavailable");
+
+        spyQueue.EnqueuedIds.Should().BeEmpty();
+        var stored = await db.ExerciseSubmissions.AsNoTracking().SingleAsync(s => s.Id == exhausted.Id);
+        stored.AiFeedback.Should().Be(ExerciseSubmission.AiFeedbackUnavailable);
+        stored.AiRetryCount.Should().Be(ExerciseSubmission.MaxAiRetries);
+    }
+
+    [Fact]
     public async Task CorrectSubmission_EnqueuesOnce()
     {
         var (app, spyQueue, _) = CreateIsolatedFactory(runWorker: false);

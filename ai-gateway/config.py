@@ -74,10 +74,10 @@ class GatewaySettings:
     qgen_llm_model: str = ""
     qgen_llm_temperature: float = 0.3
     qgen_llm_config_source: str = "none"
-    tutor_timeout: float = 65.0
-    review_timeout: float = 65.0
-    summary_timeout: float = 65.0
-    qgen_timeout: float = 120.0
+    tutor_timeout: float = 60.0
+    review_timeout: float = 60.0
+    summary_timeout: float = 60.0
+    qgen_timeout: float = 110.0
     health_timeout: float = 3.0
 
     def __post_init__(self) -> None:
@@ -144,9 +144,9 @@ def load_settings(
         qgen_llm_model=model,
         qgen_llm_temperature=_parse_float(_get("QGEN_LLM_TEMPERATURE", "0.3"), 0.3, minimum=0.0, maximum=2.0),
         qgen_llm_config_source=config_source,
-        tutor_timeout=_parse_float(_get("TUTOR_TIMEOUT", "65"), 65.0),
-        review_timeout=_parse_float(_get("REVIEW_TIMEOUT", "65"), 65.0),
-        summary_timeout=_parse_float(_get("SUMMARY_TIMEOUT", "65"), 65.0),
-        qgen_timeout=_parse_float(_get("QGEN_TIMEOUT", "120"), 120.0),
+        tutor_timeout=_parse_float(_get("TUTOR_TIMEOUT", "60"), 60.0),
+        review_timeout=_parse_float(_get("REVIEW_TIMEOUT", "60"), 60.0),
+        summary_timeout=_parse_float(_get("SUMMARY_TIMEOUT", "60"), 60.0),
+        qgen_timeout=_parse_float(_get("QGEN_TIMEOUT", "110"), 110.0),
         health_timeout=_parse_float(_get("HEALTH_TIMEOUT", "3"), 3.0, minimum=0.5, maximum=30.0),
     )
