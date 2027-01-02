@@ -27,7 +27,7 @@ SMOKE_TOKEN="${SMOKE_TOKEN:-}"
 SMOKE_TEST_REGISTER="${SMOKE_TEST_REGISTER:-0}"
 
 echo "==> 1. API health check: ${BASE_URL}/health"
-curl -fsS "${BASE_URL}/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status')=='healthy', d; print('   API healthy:', d.get('service'))"
+curl -fsS "${BASE_URL}/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status')=='healthy', d; print('   API healthy')"
 
 if [ -n "$RUNNER_URL" ]; then
   RUNNER_URL="${RUNNER_URL%/}"

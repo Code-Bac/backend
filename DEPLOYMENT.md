@@ -29,8 +29,7 @@ Host=ep-<your-endpoint>-pooler.<region>.aws.neon.tech;
 Database=neondb;
 Username=neondb_owner;
 Password=<rotated-password>;
-SslMode=Require;
-Trust Server Certificate=true;
+SslMode=VerifyFull;
 MaxPoolSize=20;
 MinPoolSize=2;
 ConnectionIdleLifetime=15;
@@ -50,7 +49,7 @@ Never put real credentials in `appsettings.json`. Update the active `Neon` secre
 
 ```powershell
 dotnet user-secrets set "ConnectionStrings:Neon" `
-  "Host=...;Database=neondb;Username=neondb_owner;Password=...;SslMode=Require;Trust Server Certificate=true;MaxPoolSize=20;MinPoolSize=2;ConnectionIdleLifetime=15;" `
+  "Host=...;Database=neondb;Username=neondb_owner;Password=...;SslMode=VerifyFull;MaxPoolSize=20;MinPoolSize=2;ConnectionIdleLifetime=15;" `
   --project src/CodeBac.WebApi
 ```
 
@@ -151,8 +150,15 @@ Access-Control-Allow-Credentials: true
 ```
 
 If the frontend uses a preview domain (`https://<project>-git-<branch>.vercel.app`),
-add it as `Cors__AllowedOrigins__3` in Render. Do **not** use `*` — it is illegal
-with `AllowCredentials()`.
+add it as `Cors__AllowedOrigins__1` in Render. Do **not** use `*` — it is illegal
+with `AllowCredentials()`, and do **not** add `http://localhost:*` origins to Production
+(they are allowed automatically only when `ASPNETCORE_ENVIRONMENT=Development`).
+
+> **Production Hardening Notes (before public launch):**
+> - **Code Runner (`codebac-runner`):** Render's standard `type: web` containers drop `CAP_SYS_ADMIN`, which prevents `unshare --net` under `SANDBOX_STRICT=1` (causing `/health` to return `503`). For public multi-tenant production, host `codebac-runner` on a private network (`type: pserv` / VPC) with a proper sandbox runtime (`nsjail`, `isolate`, gVisor, or Firecracker) rather than turning off `SANDBOX_STRICT`.
+> - **AI Gateway (`codebac-ai-gateway`):** Prefer Render private services (`type: pserv`) on paid tiers and always set a 32+ char `AI_GATEWAY_INTERNAL_KEY` (service fails closed without it).
+> - **PostgreSQL Runtime Role:** Run migrations in a pre-deploy step using `neondb_owner`, and run the live API with a least-privilege DML-only role (`SELECT`/`INSERT`/`UPDATE`/`DELETE`) with `Database__AutoMigrate=false`.
+> - **Email Delivery:** Replace the development placeholder `EmailSender` with a real SMTP/transactional email provider before production launch.
 
 Browser check: open DevTools → Network on the Vercel site, confirm no CORS errors and
 that `/api/v1/auth/login` sets the `refresh_token` cookie (`Secure; SameSite=None`).

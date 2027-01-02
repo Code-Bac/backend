@@ -29,7 +29,7 @@ $base = $BaseUrl.TrimEnd('/')
 Write-Host "==> 1. API health check: $base/health"
 $health = Invoke-RestMethod -Method Get -Uri "$base/health"
 if ($health.status -ne 'healthy') { throw "API health check failed: $($health | ConvertTo-Json -Compress)" }
-Write-Host "   API healthy: $($health.service)"
+Write-Host "   API healthy"
 
 if ($RunnerUrl) {
     $runner = $RunnerUrl.TrimEnd('/')

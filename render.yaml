@@ -19,6 +19,10 @@ services:
         value: Production
       - key: ASPNETCORE_URLS
         value: http://+:8080
+      - key: AllowedHosts
+        value: codebac-api.onrender.com
+      - key: Frontend__BaseUrl
+        value: https://codebac.vercel.app
       # Trust Render's X-Forwarded-Proto so confirmation links and HTTPS redirects use https.
       - key: ASPNETCORE_FORWARDEDHEADERS_ENABLED
         value: "true"
@@ -64,16 +68,18 @@ services:
         value: "false"
       - key: Seed__Curriculum
         value: "true"
+      # Production CORS allows only the deployed frontend origin (localhost is allowed automatically in Development).
       - key: Cors__AllowedOrigins__0
         value: https://codebac.vercel.app
-      - key: Cors__AllowedOrigins__1
-        value: http://localhost:3000
-      - key: Cors__AllowedOrigins__2
-        value: http://localhost:5173
 
   # Sandboxed Python execution service (see runner/README.md).
   # The API's CodeRunnerClient calls POST /run on this service; student code runs
   # as `nobody` with no network namespace, rlimits, and a wall-clock kill.
+  # PRODUCTION NOTE: Standard Render `type: web` containers drop CAP_SYS_ADMIN, which
+  # `unshare --net` requires when SANDBOX_STRICT=1 (causing /health to report 503).
+  # Before public production launch, deploy the runner on a private network (`type: pserv`
+  # or a dedicated VM/microVM host supporting nsjail/isolate/Firecracker/gVisor) rather
+  # than disabling SANDBOX_STRICT on a public container.
   - type: web
     name: codebac-runner
     runtime: docker

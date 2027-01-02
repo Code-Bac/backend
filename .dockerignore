@@ -13,17 +13,28 @@
 **/publish/
 artifacts/
 
-# Tests & local docs are not needed to build the runtime image
+# Tests, AI responses & local docs are not needed to build the runtime image
 tests/
 docs/
+AI Response/
 .zcode/
 
 # Secrets / local configuration (never bake into an image)
 .env
-.env.local
+.env.*
+**/.env
+**/.env.*
 **/appsettings.Local.json
+**/appsettings.Development.json
 **/appsettings.*.local.json
 secrets.json
+**/secrets.json
+.neon
+*.pem
+*.key
+*.pfx
+*.p12
+*.dump
 
 # Node / misc
 node_modules/

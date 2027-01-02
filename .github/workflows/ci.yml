@@ -1,5 +1,12 @@
 name: CodeBac CI
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ main ]
@@ -35,6 +42,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@v4
@@ -120,20 +129,28 @@ jobs:
       - name: Install runner dependencies and run runner tests
         run: |
           python -m pip install --upgrade pip
-          pip install -r runner/requirements.txt
+          pip install -r runner/requirements-dev.txt
           python -m pytest runner/tests/ -q
 
       - name: Install AI gateway dependencies and run AI gateway tests
         run: |
-          pip install -r ai-gateway/requirements.txt
+          pip install -r ai-gateway/requirements-dev.txt
           python -m pytest ai-gateway/tests/ -q
 
-      - name: Verify sandboxed runner isolation in Linux container
+      - name: Python dependency CVE scan
         run: |
+          pip install pip-audit
+          pip-audit -r runner/requirements.txt -r ai-gateway/requirements.txt
+
+      - name: Verify Docker builds (API, AI Gateway, and sandboxed Runner)
+        run: |
+          docker build -t codebac-api-ci -f Dockerfile .
+          docker build -t codebac-ai-gateway-ci -f ai-gateway/Dockerfile ai-gateway
+          docker run --rm codebac-ai-gateway-ci python -c "import config, translators, qgen_llm, main; print('AI gateway imports OK')"
           docker build -t codebac-runner-ci -f runner/Dockerfile runner
           docker run --rm --cap-add=SYS_ADMIN -e SANDBOX_STRICT=1 \
-            -v "${{ github.workspace }}/runner/tests:/app/tests:ro" \
-            codebac-runner-ci python -m pytest /app/tests -q
+            -e RUNNER_INTERNAL_KEY=ci_test_runner_key_minimum_32_characters_long \
+            codebac-runner-ci python -c "import sandbox; ok, reason = sandbox.check_sandbox_readiness(); assert ok, reason; r1 = sandbox.execute_code('import socket; socket.create_connection((\"1.1.1.1\", 53), timeout=2)', '', 5); assert not r1.success and r1.execution_status == 'RuntimeError', r1; r2 = sandbox.execute_code('x = []; [x.append(b\"A\"*1024*1024) for _ in range(512)]', '', 5); assert not r2.success, r2; print('Runner strict sandbox isolation OK')"
 
       - name: Run integration tests
         env:
