@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
 using Microsoft.AspNetCore.Mvc;
@@ -36,7 +37,14 @@ public static class IdempotencyControllerExtensions
         CancellationToken ct = default)
     {
         var key = controller.ExtractIdempotencyKey();
-        var result = await idempotency.ExecuteAsync(scope, key, requestPayload, successStatusCode, action, ct);
+
+        // Structurally isolate idempotency keys by caller identity and HTTP method
+        // so no caller can accidentally replay another user's cached response.
+        var callerId = controller.User?.FindFirstValue(ClaimTypes.NameIdentifier) ?? "anon";
+        var method = controller.Request.Method ?? "POST";
+        var isolatedScope = $"u:{callerId}:{method}:{scope}";
+
+        var result = await idempotency.ExecuteAsync(isolatedScope, key, requestPayload, successStatusCode, action, ct);
         return new ContentResult
         {
             StatusCode = result.StatusCode,
@@ -45,4 +53,3 @@ public static class IdempotencyControllerExtensions
         };
     }
 }
-

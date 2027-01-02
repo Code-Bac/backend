@@ -46,8 +46,7 @@ public sealed class LessonCompletionService : ILessonCompletionService
 
         // Serialize progress row evaluation per (student, lesson) so concurrent submissions
         // across different exercises in the same lesson cannot race on UX_PROGRESS_student_lesson.
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('progress:' || {studentId} || ':' || {lessonId.Value}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"progress:{studentId}:{lessonId.Value}", ct);
 
         var exerciseIds = await _db.Exercises
             .AsNoTracking()
@@ -106,6 +105,16 @@ public sealed class LessonCompletionService : ILessonCompletionService
         DateTime now,
         CancellationToken ct = default)
     {
+        if (!Enum.IsDefined(targetStatus))
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["status"] = ["Progress status must be one of: NotStarted, InProgress, Completed."]
+                });
+        }
+
         var lessonExists = await _db.Lessons
             .AsNoTracking()
             .WhereActive()
@@ -127,10 +136,14 @@ public sealed class LessonCompletionService : ILessonCompletionService
         }
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('progress:' || {studentId} || ':' || {lessonId}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"progress:{studentId}:{lessonId}", ct);
 
-        decimal? percentage = targetStatus == ProgressStatus.Completed ? 100.0m : null;
+        decimal? percentage = targetStatus switch
+        {
+            ProgressStatus.Completed => 100.0m,
+            ProgressStatus.NotStarted => 0.0m,
+            _ => null
+        };
         var progress = await UpsertProgressAsync(studentId, lessonId, targetStatus, percentage, now, ct);
 
         var pointsAwarded = 0;

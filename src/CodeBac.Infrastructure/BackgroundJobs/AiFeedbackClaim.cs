@@ -47,4 +47,20 @@ public static class AiFeedbackClaim
 
         return claimedIds.Count == 0 ? null : claimedIds[0];
     }
+
+    /// <summary>
+    /// Marks lease-expired <c>PROCESSING</c> jobs that have already exhausted retries
+    /// as <c>FEEDBACK_UNAVAILABLE</c> so they do not remain stuck forever.
+    /// </summary>
+    public static Task<int> FailExhaustedProcessingAsync(
+        CodeBacDbContext db,
+        CancellationToken ct = default) =>
+        db.Database.ExecuteSqlInterpolatedAsync($@"
+            UPDATE ""EXERCISE_SUBMISSIONS""
+            SET ai_feedback = 'FEEDBACK_UNAVAILABLE',
+                ai_lease_token = NULL,
+                ai_lease_until = NULL
+            WHERE ai_feedback = 'PROCESSING'
+              AND ai_lease_until < NOW()
+              AND ai_retry_count >= 3;", ct);
 }

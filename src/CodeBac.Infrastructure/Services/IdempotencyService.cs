@@ -16,6 +16,10 @@ namespace CodeBac.Infrastructure.Services;
 
 public sealed class IdempotencyService : IIdempotencyService
 {
+    private const int InProgressStatusCode = 0;
+    private const int MaxCachedResponseBytes = 128 * 1024;
+    private static readonly TimeSpan InProgressLeaseTimeout = TimeSpan.FromMinutes(3);
+
     private sealed class SemaphoreEntry
     {
         public SemaphoreSlim Semaphore { get; } = new(1, 1);
@@ -63,45 +67,37 @@ public sealed class IdempotencyService : IIdempotencyService
             await entry.Semaphore.WaitAsync(ct);
             try
             {
-                await using var dbScope = _scopeFactory.CreateAsyncScope();
-                var db = dbScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
-
-                await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-                await db.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT pg_advisory_xact_lock(hashtext('idem:' || {scope} || ':' || {normalizedKey}));", ct);
-
-                var existing = await db.IdempotencyRecords
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(r => r.Scope == scope && r.Key == normalizedKey, ct);
-
+                // Phase 1: Short transaction to check replay or reserve an InProgress placeholder.
+                // Never hold a DB connection/transaction open across external HTTP/LLM/runner I/O.
+                var existing = await TryClaimOrReplayAsync(scope, normalizedKey, requestHash, ct);
                 if (existing is not null)
                 {
-                    if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
-                    {
-                        throw new ConflictException(
-                            "The Idempotency-Key was already used with a different request payload.",
-                            ErrorCodes.IdempotencyKeyReused);
-                    }
-
-                    return new IdempotencyExecutionResult(existing.StatusCode, existing.ResponseBody, WasReplayed: true);
+                    return existing;
                 }
 
-                var result = await action(ct);
+                // Phase 2: Execute the caller's action without holding an open DB transaction.
+                T result;
+                try
+                {
+                    result = await action(ct);
+                }
+                catch
+                {
+                    await ReleaseInProgressAsync(scope, normalizedKey);
+                    throw;
+                }
+
                 var responseBody = JsonSerializer.Serialize(result, CodeBacJsonOptions.Default);
 
-                db.IdempotencyRecords.Add(new IdempotencyRecord
+                // Phase 3: Short transaction to persist the completed response (or release if oversized).
+                if (Encoding.UTF8.GetByteCount(responseBody) <= MaxCachedResponseBytes)
                 {
-                    Scope = scope,
-                    Key = normalizedKey,
-                    RequestHash = requestHash,
-                    StatusCode = successStatusCode,
-                    ResponseBody = responseBody,
-                    CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
-                });
-
-                // Persist the record cleanly even if the client cancels right after action() committed.
-                await db.SaveChangesAsync(CancellationToken.None);
-                await tx.CommitAsync(CancellationToken.None);
+                    await FinalizeRecordAsync(scope, normalizedKey, successStatusCode, responseBody);
+                }
+                else
+                {
+                    await ReleaseInProgressAsync(scope, normalizedKey);
+                }
 
                 return new IdempotencyExecutionResult(successStatusCode, responseBody, WasReplayed: false);
             }
@@ -113,6 +109,106 @@ public sealed class IdempotencyService : IIdempotencyService
         finally
         {
             ReleaseEntry(lockKey, entry);
+        }
+    }
+
+    private async Task<IdempotencyExecutionResult?> TryClaimOrReplayAsync(
+        string scope,
+        string normalizedKey,
+        string requestHash,
+        CancellationToken ct)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        var retentionHours = Math.Max(1, _options.CurrentValue.RetentionHours);
+        var cutoff = now - TimeSpan.FromHours(retentionHours);
+        var staleInProgressCutoff = now - InProgressLeaseTimeout;
+
+        await using var dbScope = _scopeFactory.CreateAsyncScope();
+        var db = dbScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await db.AcquireAdvisoryLockAsync($"idem:{scope}:{normalizedKey}", ct);
+
+        var existing = await db.IdempotencyRecords
+            .FirstOrDefaultAsync(r => r.Scope == scope && r.Key == normalizedKey, ct);
+
+        if (existing is not null)
+        {
+            var isExpired = existing.StatusCode != InProgressStatusCode && existing.CreatedAt < cutoff;
+            var isStaleInProgress = existing.StatusCode == InProgressStatusCode && existing.CreatedAt < staleInProgressCutoff;
+
+            if (isExpired || isStaleInProgress)
+            {
+                db.IdempotencyRecords.Remove(existing);
+                await db.SaveChangesAsync(ct);
+            }
+            else if (existing.StatusCode == InProgressStatusCode)
+            {
+                throw new ConflictException(
+                    "A request with this Idempotency-Key is currently in progress. Please retry shortly.",
+                    ErrorCodes.Conflict);
+            }
+            else
+            {
+                if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
+                {
+                    throw new ConflictException(
+                        "The Idempotency-Key was already used with a different request payload.",
+                        ErrorCodes.IdempotencyKeyReused);
+                }
+
+                await tx.CommitAsync(ct);
+                return new IdempotencyExecutionResult(existing.StatusCode, existing.ResponseBody, WasReplayed: true);
+            }
+        }
+
+        db.IdempotencyRecords.Add(new IdempotencyRecord
+        {
+            Scope = scope,
+            Key = normalizedKey,
+            RequestHash = requestHash,
+            StatusCode = InProgressStatusCode,
+            ResponseBody = string.Empty,
+            CreatedAt = now
+        });
+
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return null;
+    }
+
+    private async Task FinalizeRecordAsync(
+        string scope,
+        string normalizedKey,
+        int statusCode,
+        string responseBody)
+    {
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        await using var dbScope = _scopeFactory.CreateAsyncScope();
+        var db = dbScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        await db.IdempotencyRecords
+            .Where(r => r.Scope == scope && r.Key == normalizedKey && r.StatusCode == InProgressStatusCode)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.StatusCode, statusCode)
+                .SetProperty(r => r.ResponseBody, responseBody)
+                .SetProperty(r => r.CreatedAt, now), CancellationToken.None);
+    }
+
+    private async Task ReleaseInProgressAsync(string scope, string normalizedKey)
+    {
+        try
+        {
+            await using var dbScope = _scopeFactory.CreateAsyncScope();
+            var db = dbScope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+            await db.IdempotencyRecords
+                .Where(r => r.Scope == scope && r.Key == normalizedKey && r.StatusCode == InProgressStatusCode)
+                .ExecuteDeleteAsync(CancellationToken.None);
+        }
+        catch
+        {
+            // Stale InProgress records are also recovered automatically after InProgressLeaseTimeout.
         }
     }
 
@@ -158,25 +254,29 @@ public sealed class IdempotencyService : IIdempotencyService
 
     private SemaphoreEntry AcquireEntry(string key)
     {
-        lock (_keyLocks)
+        while (true)
         {
-            var entry = _keyLocks.GetOrAdd(key, _ => new SemaphoreEntry());
-            entry.RefCount++;
-            return entry;
+            var entry = _keyLocks.GetOrAdd(key, static _ => new SemaphoreEntry());
+            lock (entry)
+            {
+                if (_keyLocks.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
+                {
+                    entry.RefCount++;
+                    return entry;
+                }
+            }
         }
     }
 
     private void ReleaseEntry(string key, SemaphoreEntry entry)
     {
-        lock (_keyLocks)
+        lock (entry)
         {
             entry.RefCount--;
-            if (entry.RefCount == 0 && _keyLocks.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
+            if (entry.RefCount == 0)
             {
-                _keyLocks.TryRemove(key, out _);
-                entry.Semaphore.Dispose();
+                _keyLocks.TryRemove(new KeyValuePair<string, SemaphoreEntry>(key, entry));
             }
         }
     }
 }
-

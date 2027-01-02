@@ -105,8 +105,16 @@ public sealed class HintService : IHintService
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
 
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('hint:' || {studentId} || ':' || {exerciseId}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"hint:{studentId}:{exerciseId}", ct);
+
+        // Reclaim stale Pending reservations (> 3 minutes old) left behind by crashes/restarts.
+        var staleCutoff = DateTime.UtcNow.AddMinutes(-3);
+        await _db.StudentHintConsumptions
+            .Where(c => c.StudentId == studentId
+                        && c.ExerciseId == exerciseId
+                        && c.Status == HintConsumptionStatus.Pending
+                        && c.CreatedAt < staleCutoff)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, HintConsumptionStatus.Refunded), ct);
 
         var activeNumbers = await _db.StudentHintConsumptions
             .AsNoTracking()
@@ -241,6 +249,7 @@ public sealed class HintService : IHintService
         {
             StudentId = studentId,
             LessonId = lessonId,
+            InteractionType = AiInteractionType.Hint,
             Prompt = $"HINT_REQUEST:{exerciseId}",
             Response = content,
             CreatedAt = now

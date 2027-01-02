@@ -53,14 +53,14 @@ public sealed class MockExamDescriptor : IContentTypeDescriptor
             ? AssessmentDescriptorHelper.ValidateAndNormalizeScorePolicy(fields)
             : QuizScorePolicyCalculator.HighestPolicy;
 
-        var maxAttempts = SnapshotValidator.GetOptionalInt(fields, "maxAttempts", min: 1) ?? 3;
+        var maxAttempts = SnapshotValidator.GetOptionalInt(fields, "maxAttempts", min: 1, max: 100) ?? 3;
 
         var exam = new MockExam
         {
             Id = Guid.NewGuid(),
             SubjectId = subjectId,
-            Title = SnapshotValidator.RequireString(fields, "title"),
-            DurationMinutes = SnapshotValidator.RequireInt(fields, "durationMinutes", min: 1),
+            Title = SnapshotValidator.RequireString(fields, "title", maxLength: 200),
+            DurationMinutes = SnapshotValidator.RequireInt(fields, "durationMinutes", min: 1, max: 600),
             MaxAttempts = maxAttempts,
             ScorePolicy = scorePolicy,
             CreatedAt = now
@@ -109,17 +109,17 @@ public sealed class MockExamDescriptor : IContentTypeDescriptor
 
         if (fields.ContainsKey("title"))
         {
-            exam.Title = SnapshotValidator.RequireString(fields, "title");
+            exam.Title = SnapshotValidator.RequireString(fields, "title", maxLength: 200);
         }
 
         if (fields.ContainsKey("durationMinutes"))
         {
-            exam.DurationMinutes = SnapshotValidator.RequireInt(fields, "durationMinutes", min: 1);
+            exam.DurationMinutes = SnapshotValidator.RequireInt(fields, "durationMinutes", min: 1, max: 600);
         }
 
         if (fields.ContainsKey("maxAttempts"))
         {
-            exam.MaxAttempts = SnapshotValidator.RequireInt(fields, "maxAttempts", min: 1);
+            exam.MaxAttempts = SnapshotValidator.RequireInt(fields, "maxAttempts", min: 1, max: 100);
         }
 
         if (fields.ContainsKey("scorePolicy"))
@@ -223,17 +223,17 @@ public sealed class MockExamDescriptor : IContentTypeDescriptor
 
         if (isCreate || fields.ContainsKey("title"))
         {
-            SnapshotValidator.RequireString(fields, "title");
+            SnapshotValidator.RequireString(fields, "title", maxLength: 200);
         }
 
         if (isCreate || fields.ContainsKey("durationMinutes"))
         {
-            SnapshotValidator.RequireInt(fields, "durationMinutes", min: 1);
+            SnapshotValidator.RequireInt(fields, "durationMinutes", min: 1, max: 600);
         }
 
         if (fields.ContainsKey("maxAttempts"))
         {
-            SnapshotValidator.RequireInt(fields, "maxAttempts", min: 1);
+            SnapshotValidator.RequireInt(fields, "maxAttempts", min: 1, max: 100);
         }
 
         if (fields.ContainsKey("scorePolicy"))

@@ -55,8 +55,8 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
             Id = Guid.NewGuid(),
             LessonId = lessonId,
             QuestionText = SnapshotValidator.RequireString(fields, "questionText"),
-            QuestionType = SnapshotValidator.GetOptionalString(fields, "questionType") ?? "MultipleChoice",
-            Difficulty = SnapshotValidator.GetOptionalString(fields, "difficulty") ?? "Medium",
+            QuestionType = QuestionTypes.Normalize(SnapshotValidator.GetOptionalString(fields, "questionType")),
+            Difficulty = DifficultyNormalizer.NormalizeOptional(SnapshotValidator.GetOptionalString(fields, "difficulty")) ?? "Medium",
             Explanation = SnapshotValidator.GetOptionalString(fields, "explanation", allowWhitespace: true),
             TextbookReference = SnapshotValidator.GetOptionalString(fields, "textbookReference", maxLength: 200, allowWhitespace: true),
             CreatedAt = now
@@ -97,12 +97,12 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
 
         if (fields.ContainsKey("questionType"))
         {
-            question.QuestionType = SnapshotValidator.RequireString(fields, "questionType");
+            question.QuestionType = QuestionTypes.Normalize(SnapshotValidator.RequireString(fields, "questionType"));
         }
 
         if (fields.ContainsKey("difficulty"))
         {
-            question.Difficulty = SnapshotValidator.RequireString(fields, "difficulty");
+            question.Difficulty = DifficultyNormalizer.NormalizeOptional(SnapshotValidator.RequireString(fields, "difficulty")) ?? "Medium";
         }
 
         if (fields.ContainsKey("explanation"))
@@ -193,20 +193,28 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
 
         if (isCreate || fields.ContainsKey("questionText"))
         {
-            SnapshotValidator.RequireString(fields, "questionText");
+            SnapshotValidator.RequireString(fields, "questionText", maxLength: 4000);
         }
 
         if (fields.ContainsKey("questionType"))
         {
-            SnapshotValidator.RequireString(fields, "questionType");
+            var qType = SnapshotValidator.RequireString(fields, "questionType", maxLength: 50);
+            if (!QuestionTypes.TryNormalize(qType, out _))
+            {
+                throw SnapshotValidator.Fail("questionType", "Field 'questionType' must be MultipleChoice or TrueFalse.");
+            }
         }
 
         if (fields.ContainsKey("difficulty"))
         {
-            SnapshotValidator.RequireString(fields, "difficulty");
+            var diff = SnapshotValidator.RequireString(fields, "difficulty", maxLength: 50);
+            if (DifficultyNormalizer.NormalizeOptional(diff) is null)
+            {
+                throw SnapshotValidator.Fail("difficulty", "Field 'difficulty' must be Easy, Medium, or Hard.");
+            }
         }
 
-        SnapshotValidator.GetOptionalString(fields, "explanation", allowWhitespace: true);
+        SnapshotValidator.GetOptionalString(fields, "explanation", maxLength: 4000, allowWhitespace: true);
         SnapshotValidator.GetOptionalString(fields, "textbookReference", maxLength: 200, allowWhitespace: true);
 
         IReadOnlyList<ParsedOption>? parsedOptions = null;
@@ -226,6 +234,10 @@ public sealed class QuestionDescriptor : IContentTypeDescriptor
     {
         var optionsEl = SnapshotValidator.RequireArray(fields, "options", minLength: 2);
         var count = optionsEl.GetArrayLength();
+        if (count > 6)
+        {
+            throw SnapshotValidator.Fail("options", "Question options cannot exceed 6 items.");
+        }
         var isStringFormat = optionsEl[0].ValueKind == JsonValueKind.String;
 
         if (isStringFormat)

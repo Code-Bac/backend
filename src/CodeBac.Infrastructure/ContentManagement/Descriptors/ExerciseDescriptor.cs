@@ -221,19 +221,19 @@ public sealed class ExerciseDescriptor : IContentTypeDescriptor
 
         if (isCreate || fields.ContainsKey("title"))
         {
-            SnapshotValidator.RequireString(fields, "title");
+            SnapshotValidator.RequireString(fields, "title", maxLength: 200);
         }
 
         if (isCreate || fields.ContainsKey("description"))
         {
-            SnapshotValidator.RequireString(fields, "description");
+            SnapshotValidator.RequireString(fields, "description", maxLength: 8000);
         }
 
-        SnapshotValidator.GetOptionalString(fields, "starterCode", allowWhitespace: true);
+        SnapshotValidator.GetOptionalString(fields, "starterCode", maxLength: 65536, allowWhitespace: true);
 
         if (fields.ContainsKey("solutionCode"))
         {
-            SnapshotValidator.RequireString(fields, "solutionCode", allowEmpty: true);
+            SnapshotValidator.RequireString(fields, "solutionCode", maxLength: 65536, allowEmpty: true);
         }
 
         SnapshotValidator.GetOptionalString(fields, "difficulty", maxLength: 50);
@@ -256,6 +256,10 @@ public sealed class ExerciseDescriptor : IContentTypeDescriptor
     {
         var arr = SnapshotValidator.RequireArray(fields, "testCases", minLength: 1);
         var count = arr.GetArrayLength();
+        if (count > 50)
+        {
+            throw SnapshotValidator.Fail("testCases", "Exercise testCases cannot exceed 50 items.");
+        }
         var list = new List<ParsedTestCase>(count);
 
         for (var i = 0; i < count; i++)

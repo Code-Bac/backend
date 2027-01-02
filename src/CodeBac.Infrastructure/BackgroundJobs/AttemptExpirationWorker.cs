@@ -80,22 +80,35 @@ public class AttemptExpirationWorker : BackgroundService
         var quizWindowMinutes = quizOptions.DurationMinutes + quizOptions.GracePeriodMinutes;
 
         var quizzesSealed = await db.Database.ExecuteSqlInterpolatedAsync($@"
+            WITH expired AS (
+                SELECT a.attempt_id
+                FROM ""QUIZ_ATTEMPTS"" a
+                WHERE a.status = 'InProgress'
+                  AND a.submitted_at IS NULL
+                  AND a.started_at + make_interval(mins => {quizWindowMinutes}) < {now}
+                FOR UPDATE SKIP LOCKED
+            )
             UPDATE ""QUIZ_ATTEMPTS"" a
             SET status = 'Expired',
                 submitted_at = {now},
                 score = 0
-            WHERE a.status = 'InProgress'
-              AND a.submitted_at IS NULL
-              AND a.started_at + make_interval(mins => {quizWindowMinutes}) < {now};", ct);
+            FROM expired
+            WHERE a.attempt_id = expired.attempt_id;", ct);
 
         var mockExamsSealed = await db.Database.ExecuteSqlInterpolatedAsync($@"
+            WITH expired AS (
+                SELECT a.attempt_id
+                FROM ""MOCK_EXAM_ATTEMPTS"" a
+                INNER JOIN ""MOCK_EXAMS"" e ON a.exam_id = e.exam_id
+                WHERE a.submitted_at IS NULL
+                  AND a.started_at + make_interval(mins => LEAST(GREATEST(e.duration_minutes, 1), 600) + {MockExamAttempt.GraceMinutes}) < {now}
+                FOR UPDATE OF a SKIP LOCKED
+            )
             UPDATE ""MOCK_EXAM_ATTEMPTS"" a
             SET submitted_at = {now},
                 score = 0
-            FROM ""MOCK_EXAMS"" e
-            WHERE a.exam_id = e.exam_id
-              AND a.submitted_at IS NULL
-              AND a.started_at + make_interval(mins => e.duration_minutes + {MockExamAttempt.GraceMinutes}) < {now};", ct);
+            FROM expired
+            WHERE a.attempt_id = expired.attempt_id;", ct);
 
         if (quizzesSealed > 0 || mockExamsSealed > 0)
         {

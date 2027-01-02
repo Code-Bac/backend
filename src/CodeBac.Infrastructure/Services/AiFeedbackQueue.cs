@@ -5,10 +5,13 @@ namespace CodeBac.Infrastructure.Services;
 
 public class AiFeedbackQueue : IAiFeedbackQueue
 {
-    private readonly Channel<Guid> _channel = Channel.CreateUnbounded<Guid>(new UnboundedChannelOptions
+    // Bounded channel prevents unbounded memory growth if DB/worker stalls;
+    // the DB table is the durable queue and PeriodicSweepAsync drains any dropped signals.
+    private readonly Channel<Guid> _channel = Channel.CreateBounded<Guid>(new BoundedChannelOptions(1024)
     {
         SingleReader = false,
-        SingleWriter = false
+        SingleWriter = false,
+        FullMode = BoundedChannelFullMode.DropWrite
     });
 
     public void Enqueue(Guid submissionId)
@@ -21,4 +24,3 @@ public class AiFeedbackQueue : IAiFeedbackQueue
         return _channel.Reader.ReadAllAsync(ct);
     }
 }
-

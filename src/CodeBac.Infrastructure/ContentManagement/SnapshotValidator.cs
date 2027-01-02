@@ -9,6 +9,9 @@ namespace CodeBac.Infrastructure.ContentManagement;
 /// </summary>
 public static class SnapshotValidator
 {
+    private const int MaxSnapshotBytes = 256 * 1024;
+    private const int MaxGuidListCount = 200;
+
     private static readonly JsonDocumentOptions DocumentOptions = new()
     {
         AllowTrailingCommas = false,
@@ -23,6 +26,11 @@ public static class SnapshotValidator
         if (string.IsNullOrWhiteSpace(snapshotJson))
         {
             throw Fail("snapshot", "Snapshot JSON is required.");
+        }
+
+        if (System.Text.Encoding.UTF8.GetByteCount(snapshotJson) > MaxSnapshotBytes)
+        {
+            throw Fail("snapshot", $"Snapshot JSON cannot exceed {MaxSnapshotBytes / 1024} KB.");
         }
 
         JsonDocument doc;
@@ -361,6 +369,11 @@ public static class SnapshotValidator
         if (!allowEmpty && count == 0)
         {
             throw Fail(name, $"Field '{name}' must contain at least one ID.");
+        }
+
+        if (count > MaxGuidListCount)
+        {
+            throw Fail(name, $"Field '{name}' cannot contain more than {MaxGuidListCount} IDs.");
         }
 
         var seen = new HashSet<Guid>();
