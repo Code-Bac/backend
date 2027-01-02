@@ -3,6 +3,7 @@ using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Ai;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
+using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -51,6 +52,16 @@ public class AiController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Query))
         {
             throw new AppException("Query cannot be empty.", ErrorCodes.InvalidQuery, 400);
+        }
+
+        if (request.Query.Trim().Length > 2000)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["query"] = ["Query cannot exceed 2000 characters."]
+                });
         }
 
         var language = NormalizeLanguage(request.Language);
@@ -103,19 +114,18 @@ public class AiController : ControllerBase
             effectiveLessonId = exercise.LessonId;
             lessonName = ResolveLessonName(exercise.AiLessonKey, exercise.TitleAr);
 
-            if (mode == TutorModes.Solver)
-            {
-                var submissions = await _db.ExerciseSubmissions
-                    .AsNoTracking()
-                    .Where(s => s.StudentId == studentId && s.ExerciseId == exercise.Id)
-                    .ToListAsync(ct);
+            // Enforce solution-reveal gating across ALL modes (tutor and solver) whenever
+            // the student has not yet unlocked the exercise's reference solution.
+            var submissions = await _db.ExerciseSubmissions
+                .AsNoTracking()
+                .Where(s => s.StudentId == studentId && s.ExerciseId == exercise.Id)
+                .ToListAsync(ct);
 
-                var state = Exercise.DeriveState(submissions);
-                allowFullSolution = Exercise.IsSolutionUnlocked(state);
-                if (!allowFullSolution && !string.IsNullOrWhiteSpace(exercise.SolutionCode))
-                {
-                    protectedSolutions.Add(exercise.SolutionCode);
-                }
+            var state = Exercise.DeriveState(submissions);
+            allowFullSolution = Exercise.IsSolutionUnlocked(state);
+            if (!allowFullSolution && !string.IsNullOrWhiteSpace(exercise.SolutionCode))
+            {
+                protectedSolutions.Add(exercise.SolutionCode);
             }
         }
         else if (effectiveLessonId.HasValue)
@@ -135,15 +145,31 @@ public class AiController : ControllerBase
 
             lessonName = ResolveLessonName(lesson.AiLessonKey, lesson.TitleAr);
 
-            if (mode == TutorModes.Solver)
+            // Protect solutions of all exercises in this lesson that are still locked for this student.
+            var lessonExercises = await _db.Exercises
+                .AsNoTracking()
+                .WhereActive()
+                .Where(e => e.LessonId == lessonId && !string.IsNullOrWhiteSpace(e.SolutionCode))
+                .Select(e => new { e.Id, e.SolutionCode })
+                .ToListAsync(ct);
+
+            if (lessonExercises.Count > 0)
             {
-                var lessonExercises = await _db.Exercises
+                var exIds = lessonExercises.Select(e => e.Id).ToList();
+                var studentSubs = await _db.ExerciseSubmissions
                     .AsNoTracking()
-                    .WhereActive()
-                    .Where(e => e.LessonId == lessonId && !string.IsNullOrWhiteSpace(e.SolutionCode))
-                    .Select(e => e.SolutionCode!)
+                    .Where(s => s.StudentId == studentId && exIds.Contains(s.ExerciseId))
                     .ToListAsync(ct);
-                protectedSolutions.AddRange(lessonExercises);
+
+                var subsByEx = studentSubs.GroupBy(s => s.ExerciseId).ToDictionary(g => g.Key, g => g.ToList());
+                foreach (var ex in lessonExercises)
+                {
+                    var subs = subsByEx.TryGetValue(ex.Id, out var list) ? list : [];
+                    if (!Exercise.IsSolutionUnlocked(Exercise.DeriveState(subs)))
+                    {
+                        protectedSolutions.Add(ex.SolutionCode!);
+                    }
+                }
             }
         }
 
@@ -152,7 +178,7 @@ public class AiController : ControllerBase
 
         var recentQuery = _db.AiInteractions
             .AsNoTracking()
-            .Where(i => i.StudentId == studentId && !i.Prompt.StartsWith("HINT_REQUEST:"));
+            .Where(i => i.StudentId == studentId && i.InteractionType == AiInteractionType.Tutor);
 
         if (effectiveLessonId.HasValue)
         {
@@ -192,7 +218,8 @@ public class AiController : ControllerBase
                 SelectedText: selectedText),
             ct);
 
-        var finalAnswer = mode == TutorModes.Solver && !allowFullSolution
+        var shouldGuard = !allowFullSolution && (mode == TutorModes.Solver || protectedSolutions.Count > 0);
+        var finalAnswer = shouldGuard
             ? GuardSolverAnswer(tutorResponse.Answer, protectedSolutions, language)
             : tutorResponse.Answer;
 
@@ -204,6 +231,7 @@ public class AiController : ControllerBase
         {
             StudentId = studentId,
             LessonId = effectiveLessonId,
+            InteractionType = AiInteractionType.Tutor,
             Prompt = trimmedQuery,
             Response = finalAnswer,
             SourcesJson = sourcesJson,
@@ -242,7 +270,7 @@ public class AiController : ControllerBase
 
         var query = _db.AiInteractions
             .AsNoTracking()
-            .Where(i => i.StudentId == studentId && !i.Prompt.StartsWith("HINT_REQUEST:"));
+            .Where(i => i.StudentId == studentId && i.InteractionType == AiInteractionType.Tutor);
 
         if (lessonId.HasValue)
         {

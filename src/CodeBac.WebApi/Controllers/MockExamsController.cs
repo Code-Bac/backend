@@ -69,6 +69,7 @@ public class MockExamsController : ControllerBase
             .WhereActive()
             .Where(e => subjectId == null || e.SubjectId == subjectId)
             .OrderBy(e => e.CreatedAt)
+            .Take(200)
             .Select(e => new
             {
                 e.Id,
@@ -81,9 +82,9 @@ public class MockExamsController : ControllerBase
                                                         && !mq.Question.Lesson.IsDeleted
                                                         && !mq.Question.Lesson.Unit.IsDeleted
                                                         && !mq.Question.Lesson.Unit.Subject.IsDeleted),
-                AttemptsUsed = e.Attempts.Count(a => a.SubmittedAt != null),
+                AttemptsUsed = e.Attempts.Count(a => a.StudentId == studentId && a.SubmittedAt != null),
                 BestScore = e.Attempts
-                    .Where(a => a.SubmittedAt != null)
+                    .Where(a => a.StudentId == studentId && a.SubmittedAt != null)
                     .OrderByDescending(a => a.Score)
                     .Select(a => (decimal?)a.Score)
                     .FirstOrDefault()
@@ -128,32 +129,16 @@ public class MockExamsController : ControllerBase
                 e.DurationMinutes,
                 e.MaxAttempts,
                 e.ScorePolicy,
+                QuestionCount = e.Questions.Count(mq => !mq.Question.IsDeleted
+                                                        && !mq.Question.Lesson.IsDeleted
+                                                        && !mq.Question.Lesson.Unit.IsDeleted
+                                                        && !mq.Question.Lesson.Unit.Subject.IsDeleted),
                 AttemptsUsed = e.Attempts.Count(a => a.StudentId == studentId && a.SubmittedAt != null),
                 BestScore = e.Attempts
                     .Where(a => a.StudentId == studentId && a.SubmittedAt != null)
                     .OrderByDescending(a => a.Score)
                     .Select(a => (decimal?)a.Score)
-                    .FirstOrDefault(),
-                Questions = e.Questions
-                    .Where(mq => !mq.Question.IsDeleted
-                                 && !mq.Question.Lesson.IsDeleted
-                                 && !mq.Question.Lesson.Unit.IsDeleted
-                                 && !mq.Question.Lesson.Unit.Subject.IsDeleted)
-                    .OrderBy(mq => mq.OrderIndex)
-                    .ThenBy(mq => mq.QuestionId)
-                    .Select(mq => new
-                    {
-                        mq.QuestionId,
-                        mq.Question.QuestionText,
-                        mq.Question.Difficulty,
-                        mq.Question.TextbookReference,
-                        mq.OrderIndex,
-                        Options = mq.Question.Options
-                            .OrderBy(o => o.Id)
-                            .Select(o => new AnswerOptionDto(o.Id, o.OptionText))
-                            .ToList()
-                    })
-                    .ToList()
+                    .FirstOrDefault()
             })
             .FirstOrDefaultAsync(ct);
 
@@ -161,16 +146,6 @@ public class MockExamsController : ControllerBase
         {
             throw new NotFoundException("Mock exam", id);
         }
-
-        var questions = exam.Questions
-            .Select(q => new MockExamQuestionDto(
-                q.QuestionId,
-                q.QuestionText,
-                q.OrderIndex,
-                q.Options,
-                DifficultyNormalizer.NormalizeOptional(q.Difficulty),
-                q.TextbookReference))
-            .ToList();
 
         return Ok(new MockExamDetailDto(
             exam.Id,
@@ -180,11 +155,10 @@ public class MockExamsController : ControllerBase
             exam.DurationMinutes,
             exam.MaxAttempts,
             exam.ScorePolicy,
-            questions.Count,
+            exam.QuestionCount,
             exam.AttemptsUsed,
             Math.Max(0, exam.MaxAttempts - exam.AttemptsUsed),
-            exam.BestScore,
-            questions));
+            exam.BestScore));
     }
 
     // POST /api/v1/mock-exams/{id}/attempts (canonical spec route)
@@ -524,9 +498,23 @@ public class MockExamsController : ControllerBase
                 throw new ConflictException("No questions were allocated for this attempt.", "EXAM_BANK_EMPTY");
             }
 
-            var submittedByQuestion = new Dictionary<Guid, Guid?>();
-            foreach (var answer in request.Answers ?? [])
+            var rawAnswers = request.Answers ?? [];
+            if (rawAnswers.Count > 200)
             {
+                throw new AppException(
+                    "Answers payload cannot exceed 200 items.",
+                    ErrorCodes.ValidationError,
+                    400);
+            }
+
+            var submittedByQuestion = new Dictionary<Guid, Guid?>();
+            foreach (var answer in rawAnswers)
+            {
+                if (answer is null)
+                {
+                    throw new AppException("Answer items cannot be null.", ErrorCodes.ValidationError, 400);
+                }
+
                 if (!submittedByQuestion.TryAdd(answer.QuestionId, answer.SelectedOptionId))
                 {
                     throw new AppException(
@@ -536,9 +524,10 @@ public class MockExamsController : ControllerBase
                 }
             }
 
+            var allocatedIds = allocated.Select(a => a.QuestionId).ToHashSet();
             foreach (var questionId in submittedByQuestion.Keys)
             {
-                if (allocated.All(a => a.QuestionId != questionId))
+                if (!allocatedIds.Contains(questionId))
                 {
                     throw new AppException(
                         $"Question '{questionId}' is not part of this attempt.",

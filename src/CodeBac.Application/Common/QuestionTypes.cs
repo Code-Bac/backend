@@ -11,11 +11,28 @@ public static class QuestionTypes
 
     public static string Normalize(string? rawType)
     {
+        return TryNormalize(rawType, out var normalized) ? normalized : MultipleChoice;
+    }
+
+    public static bool TryNormalize(string? rawType, out string normalized)
+    {
         var trimmed = rawType?.Trim();
-        return string.Equals(trimmed, TrueFalse, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(trimmed, "true_false", StringComparison.OrdinalIgnoreCase)
-            ? TrueFalse
-            : MultipleChoice;
+        if (string.Equals(trimmed, TrueFalse, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "true_false", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = TrueFalse;
+            return true;
+        }
+
+        if (string.Equals(trimmed, MultipleChoice, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(trimmed, "mcq", StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = MultipleChoice;
+            return true;
+        }
+
+        normalized = MultipleChoice;
+        return false;
     }
 }
 

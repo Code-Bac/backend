@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text.Json;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Admin;
@@ -29,6 +30,7 @@ public partial class AdminController : ControllerBase
     private readonly IAiService _aiService;
     private readonly ICurrentUserService _currentUser;
     private readonly IContentTypeRegistry _registry;
+    private readonly IUserSessionValidator _sessionValidator;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AdminController> _logger;
 
@@ -38,6 +40,7 @@ public partial class AdminController : ControllerBase
         IAiService aiService,
         ICurrentUserService currentUser,
         IContentTypeRegistry registry,
+        IUserSessionValidator sessionValidator,
         TimeProvider timeProvider,
         ILogger<AdminController> logger)
     {
@@ -46,6 +49,7 @@ public partial class AdminController : ControllerBase
         _aiService = aiService;
         _currentUser = currentUser;
         _registry = registry;
+        _sessionValidator = sessionValidator;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -93,6 +97,16 @@ public partial class AdminController : ControllerBase
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim();
+            if (term.Length > 200)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["search"] = ["Search term cannot exceed 200 characters."]
+                    },
+                    ErrorCodes.ValidationError);
+            }
             query = query.Where(u => u.FullName.Contains(term) || u.Email.Contains(term));
         }
 
@@ -140,8 +154,18 @@ public partial class AdminController : ControllerBase
             throw new NotFoundException("Community post", id);
         }
 
-        // Answers cascade via the FK's DeleteBehavior.Cascade.
-        _db.CommunityPosts.Remove(post);
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        post.IsDeleted = true;
+        post.DeletedAt = now;
+        post.UpdatedAt = now;
+
+        await _db.CommunityAnswers
+            .Where(a => a.PostId == id && !a.IsDeleted)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.IsDeleted, true)
+                .SetProperty(a => a.DeletedAt, now)
+                .SetProperty(a => a.DeletedBy, adminId), ct);
 
         _db.AuditLogs.Add(new AuditLog
         {
@@ -150,12 +174,15 @@ public partial class AdminController : ControllerBase
             Details = JsonSerializer.Serialize(new
             {
                 postId = id,
+                authorId = post.UserId,
+                title = post.Title,
                 correlationId = CorrelationContext.Current
             }, SnapshotOptions),
-            CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
+            CreatedAt = now
         });
 
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         _logger.LogInformation(
             "Admin action {Action}: post {PostId} deleted by admin {AdminId}.",
             "COMMUNITY_POST_DELETED", id, adminId);

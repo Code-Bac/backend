@@ -5,6 +5,7 @@ using CodeBac.Application.Interfaces;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
@@ -51,6 +52,7 @@ public class GamificationController : ControllerBase
 
     // GET /api/v1/gamification/leaderboard?type=alltime|weekly
     [HttpGet("leaderboard")]
+    [EnableRateLimiting("read-heavy")]
     public async Task<ActionResult<LeaderboardDto>> GetLeaderboard(
         [FromQuery] string type = "alltime", CancellationToken ct = default)
     {
@@ -100,6 +102,7 @@ public class GamificationController : ControllerBase
     // Student gamification dashboard: points, current badge, next threshold, streak, and own ranks.
     [HttpGet("me")]
     [Authorize(Roles = "student")]
+    [EnableRateLimiting("read-heavy")]
     public async Task<ActionResult<GamificationMeDto>> GetMe(CancellationToken ct = default)
     {
         var studentId = StudentId;

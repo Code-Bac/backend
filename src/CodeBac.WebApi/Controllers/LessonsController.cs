@@ -64,35 +64,24 @@ public class LessonsController : ControllerBase
 
         if (isStudent && studentId != Guid.Empty)
         {
-            var progress = await _db.Progresses
-                .FirstOrDefaultAsync(p => p.StudentId == studentId && p.LessonId == id);
+            var now = DateTime.UtcNow;
+            var newId = Guid.NewGuid();
+            var inProgress = ProgressStatus.InProgress.ToString();
+            var notStarted = ProgressStatus.NotStarted.ToString();
 
-            if (progress == null)
-            {
-                progress = new Progress
-                {
-                    Id = Guid.NewGuid(),
-                    StudentId = studentId,
-                    LessonId = id,
-                    Status = ProgressStatus.InProgress,
-                    CompletionPercentage = 0m,
-                    LastAccessedAt = DateTime.UtcNow,
-                    CreatedAt = DateTime.UtcNow
-                };
-                _db.Progresses.Add(progress);
-                currentStatus = ProgressStatus.InProgress;
-            }
-            else
-            {
-                if (progress.Status == ProgressStatus.NotStarted)
-                {
-                    progress.Status = ProgressStatus.InProgress;
-                }
-                progress.LastAccessedAt = DateTime.UtcNow;
-                currentStatus = progress.Status;
-            }
+            // Atomic upsert eliminates concurrent first-GET duplicate key races on UX_PROGRESS_student_lesson.
+            await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                INSERT INTO ""PROGRESS"" (progress_id, student_id, lesson_id, status, completion_percentage, last_accessed_at, created_at)
+                VALUES ({newId}, {studentId}, {id}, {inProgress}, 0, {now}, {now})
+                ON CONFLICT (student_id, lesson_id) DO UPDATE
+                SET status = CASE WHEN ""PROGRESS"".status = {notStarted} THEN {inProgress} ELSE ""PROGRESS"".status END,
+                    last_accessed_at = {now};", ct);
 
-            await _db.SaveChangesAsync(ct);
+            currentStatus = await _db.Progresses
+                .AsNoTracking()
+                .Where(p => p.StudentId == studentId && p.LessonId == id)
+                .Select(p => p.Status)
+                .FirstOrDefaultAsync(ct);
         }
 
         var exerciseCount = await _db.Exercises

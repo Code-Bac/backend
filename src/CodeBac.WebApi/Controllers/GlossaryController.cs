@@ -3,6 +3,7 @@ using CodeBac.Application.DTOs.Glossary;
 using CodeBac.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CodeBac.WebApi.Controllers;
@@ -25,6 +26,7 @@ public class GlossaryController : ControllerBase
 
     // GET /api/v1/glossary?search=...&lessonId=...&page=1&pageSize=20
     [HttpGet]
+    [EnableRateLimiting("read-heavy")]
     public async Task<ActionResult<PagedResult<GlossaryTermDto>>> GetGlossaryTerms(
         [FromQuery] string? search = null,
         [FromQuery] Guid? lessonId = null,
@@ -51,6 +53,16 @@ public class GlossaryController : ControllerBase
         if (!string.IsNullOrWhiteSpace(search))
         {
             var trimmed = search.Trim();
+            if (trimmed.Length > 200)
+            {
+                throw new ValidationAppException(
+                    "One or more validation errors occurred.",
+                    new Dictionary<string, string[]>(StringComparer.Ordinal)
+                    {
+                        ["search"] = ["Search term cannot exceed 200 characters."]
+                    },
+                    ErrorCodes.ValidationError);
+            }
             var rawSearch = LikePatternHelper.Escape(trimmed);
             var normalized = ArabicTextNormalizer.Normalize(trimmed);
 

@@ -1,3 +1,4 @@
+using System.Text;
 using CodeBac.Application.Common;
 using CodeBac.Application.Interfaces;
 using CodeBac.Application.Options;
@@ -10,9 +11,11 @@ namespace CodeBac.WebApi.Controllers;
 
 [ApiController]
 [Route("api/v1/code")]
-[EnableRateLimiting("code-run")] // 10 runs/min per student (spec BE-08)
 public class CodeController : ControllerBase
 {
+    private const int MaxCodeBytes = 64 * 1024;
+    private const int MaxStdinBytes = 16 * 1024;
+
     private readonly ICodeRunner _codeRunner;
     private readonly IOptionsMonitor<RunnerOptions> _runnerOptions;
 
@@ -29,12 +32,23 @@ public class CodeController : ControllerBase
     }
 
     [HttpPost("run")]
-    [Authorize]
+    [Authorize(Roles = "student,admin")]
+    [EnableRateLimiting("code-run")] // 10 runs/min per user (spec BE-08)
     public async Task<ActionResult<RunResult>> RunCode([FromBody] RunRequest request, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Code))
         {
             throw new AppException("Code cannot be empty.", ErrorCodes.InvalidCode, 400);
+        }
+
+        if (Encoding.UTF8.GetByteCount(request.Code) > MaxCodeBytes)
+        {
+            throw new AppException("Code cannot exceed 64 KB.", ErrorCodes.InvalidCode, 400);
+        }
+
+        if (!string.IsNullOrEmpty(request.Stdin) && Encoding.UTF8.GetByteCount(request.Stdin) > MaxStdinBytes)
+        {
+            throw new AppException("Stdin cannot exceed 16 KB.", ErrorCodes.ValidationError, 400);
         }
 
         var supportedLanguages = _runnerOptions.CurrentValue.GetNormalizedLanguages();
@@ -58,4 +72,3 @@ public class CodeController : ControllerBase
         return Ok(result);
     }
 }
-

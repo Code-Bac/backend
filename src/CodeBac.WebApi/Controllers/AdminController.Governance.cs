@@ -141,8 +141,7 @@ public partial class AdminController
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('user-role:' || {id}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"user-role:{id}", ct);
 
         var user = await _db.Users
             .Include(u => u.StudentProfile)
@@ -151,6 +150,22 @@ public partial class AdminController
         if (user is null)
         {
             throw new NotFoundException("User", id);
+        }
+
+        if (id == adminId || user.Role == UserRole.Admin)
+        {
+            throw new ForbiddenException("Administrator accounts cannot be demoted to reviewer via this endpoint.");
+        }
+
+        if (!user.IsActive || !user.EmailVerified)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["userId"] = ["Only active, email-verified accounts can be promoted to reviewer."]
+                },
+                ErrorCodes.ValidationError);
         }
 
         var appUser = await _userManager.FindByIdAsync(id.ToString());
@@ -180,6 +195,10 @@ public partial class AdminController
                     throw new InvalidOperationException($"Failed to assign Reviewer role to user '{id}': {msg}");
                 }
             }
+            if (rolesToRemove.Length > 0 || !currentRoles.Any(r => string.Equals(r, nameof(UserRole.Reviewer), StringComparison.OrdinalIgnoreCase)))
+            {
+                await _userManager.UpdateSecurityStampAsync(appUser);
+            }
         }
 
         var promoted = false;
@@ -188,6 +207,10 @@ public partial class AdminController
             var previousRole = user.Role.ToString().ToLowerInvariant();
             user.Role = UserRole.Reviewer;
             promoted = true;
+
+            await _db.RefreshTokens
+                .Where(t => t.UserId == id && !t.IsRevoked)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true), ct);
 
             _db.AuditLogs.Add(new AuditLog
             {
@@ -209,6 +232,7 @@ public partial class AdminController
 
         if (promoted)
         {
+            _sessionValidator.InvalidateUser(id);
             _logger.LogInformation(
                 "Admin action {Action}: user {TargetUser} promoted to reviewer by admin {AdminId}.",
                 "USER_PROMOTED_TO_REVIEWER", id, adminId);
@@ -238,17 +262,19 @@ public partial class AdminController
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        if (request is null || string.IsNullOrWhiteSpace(request.FullName))
+        if (request is null || string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length > 100)
         {
-            errors["fullName"] = ["Full name is required."];
+            errors["fullName"] = ["Full name is required and cannot exceed 100 characters."];
         }
-        if (request is null || string.IsNullOrWhiteSpace(request.Email) || !request.Email.Contains('@', StringComparison.Ordinal))
+        var emailAttr = new System.ComponentModel.DataAnnotations.EmailAddressAttribute();
+        if (request is null || string.IsNullOrWhiteSpace(request.Email) ||
+            request.Email.Trim().Length > 256 || !emailAttr.IsValid(request.Email.Trim()))
         {
-            errors["email"] = ["A valid email address is required."];
+            errors["email"] = ["A valid email address (max 256 characters) is required."];
         }
-        if (request is null || string.IsNullOrEmpty(request.Password))
+        if (request is null || string.IsNullOrEmpty(request.Password) || request.Password.Length > 128)
         {
-            errors["password"] = ["Password is required."];
+            errors["password"] = ["Password is required and cannot exceed 128 characters."];
         }
         if (errors.Count > 0)
         {
@@ -374,7 +400,33 @@ public partial class AdminController
         }
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         user.IsActive = isActive;
+
+        if (!isActive)
+        {
+            await _db.RefreshTokens
+                .Where(t => t.UserId == id && !t.IsRevoked)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.IsRevoked, true), ct);
+
+            var appUser = await _userManager.FindByIdAsync(id.ToString());
+            if (appUser is not null)
+            {
+                await _userManager.UpdateSecurityStampAsync(appUser);
+                if (string.Equals(auditAction, "USER_BANNED", StringComparison.Ordinal))
+                {
+                    await _userManager.SetLockoutEndDateAsync(appUser, DateTimeOffset.MaxValue);
+                }
+            }
+        }
+        else
+        {
+            var appUser = await _userManager.FindByIdAsync(id.ToString());
+            if (appUser is not null)
+            {
+                await _userManager.SetLockoutEndDateAsync(appUser, null);
+            }
+        }
 
         _db.AuditLogs.Add(new AuditLog
         {
@@ -390,6 +442,8 @@ public partial class AdminController
         });
 
         await _db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        _sessionValidator.InvalidateUser(id);
 
         _logger.LogInformation("User {TargetUser} {Action} by admin {AdminId}.", id, auditAction, adminId);
         return NoContent();

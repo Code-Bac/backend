@@ -1,8 +1,9 @@
 namespace CodeBac.Application.DTOs.Assessments;
 
 /// <summary>
-/// Response of <c>GET /api/v1/mock-exams/{id}</c>: exam metadata, caller's quota,
-/// and active questions in stable order with zero answer keys or explanations.
+/// Response of <c>GET /api/v1/mock-exams/{id}</c>: exam metadata and the caller's quota.
+/// Questions and options are intentionally withheld until a timed attempt is started
+/// (served exclusively via <c>GET /api/v1/mock-exams/{id}/attempts/{attemptId}</c>).
 /// </summary>
 public record MockExamDetailDto(
     Guid ExamId,
@@ -15,6 +16,4 @@ public record MockExamDetailDto(
     int QuestionCount,
     int AttemptsUsed,
     int AttemptsRemaining,
-    decimal? BestScore,
-    IReadOnlyList<MockExamQuestionDto> Questions);
-
+    decimal? BestScore);

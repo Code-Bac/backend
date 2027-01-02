@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Exercises;
 using CodeBac.Application.Interfaces;
@@ -104,6 +105,7 @@ public class ExercisesController : ControllerBase
     }
 
     [HttpGet("{id:guid}/solution")]
+    [Authorize(Roles = "student")]
     public async Task<ActionResult<ReferenceSolutionDto>> GetSolution(Guid id, CancellationToken ct)
     {
         var studentId = RequireStudentId();
@@ -134,6 +136,7 @@ public class ExercisesController : ControllerBase
 
     // GET /api/v1/exercises/{id}/submissions?page=1&pageSize=20
     [HttpGet("{id:guid}/submissions")]
+    [Authorize(Roles = "student")]
     public async Task<ActionResult<PagedResult<SubmissionHistoryItemDto>>> GetSubmissions(
         Guid id,
         [FromQuery] int page = PagedResult.DefaultPage,
@@ -180,6 +183,7 @@ public class ExercisesController : ControllerBase
 
     // GET /api/v1/exercises/{id}/submissions/{submissionId}
     [HttpGet("{id:guid}/submissions/{submissionId:guid}")]
+    [Authorize(Roles = "student")]
     public async Task<ActionResult<SubmissionHistoryItemDto>> GetSubmission(
         Guid id,
         Guid submissionId,
@@ -220,6 +224,7 @@ public class ExercisesController : ControllerBase
 
     // GET /api/v1/exercises/{id}/submissions/{submissionId}/review
     [HttpGet("{id:guid}/submissions/{submissionId:guid}/review")]
+    [Authorize(Roles = "student")]
     public async Task<ActionResult<SubmissionReviewDto>> GetSubmissionReview(
         Guid id,
         Guid submissionId,
@@ -267,6 +272,7 @@ public class ExercisesController : ControllerBase
     // policy, single-flight DB conditional update, and worker retry cap. Repeated requests
     // return the existing review state without triggering another LLM call.
     [HttpPost("{id:guid}/submissions/{submissionId:guid}/review")]
+    [Authorize(Roles = "student")]
     [EnableRateLimiting("ai")]
     public async Task<ActionResult<SubmissionReviewDto>> RequestSubmissionReview(
         Guid id,
@@ -330,6 +336,8 @@ public class ExercisesController : ControllerBase
 
     // POST /api/v1/exercises/{id}/hints
     [HttpPost("{id:guid}/hints")]
+    [Authorize(Roles = "student")]
+    [EnableRateLimiting("ai")]
     public async Task<ActionResult<HintResponseDto>> RequestHint(Guid id, CancellationToken ct)
     {
         var studentId = RequireStudentId();
@@ -350,6 +358,8 @@ public class ExercisesController : ControllerBase
             : _currentUser.UserId;
 
     [HttpPost("{id:guid}/submit")]
+    [Authorize(Roles = "student")]
+    [EnableRateLimiting("code-run")]
     public async Task<ActionResult<SubmissionResultDto>> SubmitExercise(Guid id, [FromBody] SubmitExerciseRequest request, CancellationToken ct)
     {
         var studentId = _currentUser.UserId;
@@ -378,6 +388,12 @@ public class ExercisesController : ControllerBase
             throw new AppException("Submitted code cannot be empty.", "INVALID_CODE", 400);
         }
 
+        const int maxCodeBytes = 64 * 1024;
+        if (Encoding.UTF8.GetByteCount(request.Code) > maxCodeBytes)
+        {
+            throw new AppException("Submitted code cannot exceed 64 KB.", ErrorCodes.InvalidCode, 400);
+        }
+
         var exerciseExists = await _db.Exercises
             .AsNoTracking()
             .WhereActive()
@@ -397,8 +413,7 @@ public class ExercisesController : ControllerBase
         // ══════════════════════════════════════════════════════════════════════
         await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtext('sub:' || {studentId} || ':' || {id}));", ct);
+            await _db.AcquireAdvisoryLockAsync($"sub:{studentId}:{id}", ct);
 
             var consumedCount = await _db.ExerciseSubmissions
                 .CountAsync(s => s.StudentId == studentId && s.ExerciseId == id && s.AttemptNumber != null, ct);
@@ -440,6 +455,7 @@ public class ExercisesController : ControllerBase
             .AsNoTracking()
             .Where(tc => tc.ExerciseId == id)
             .OrderBy(tc => tc.OrderIndex)
+            .Take(50)
             .ToListAsync(ct);
 
         using var heartbeatCts = new CancellationTokenSource();
@@ -474,10 +490,19 @@ public class ExercisesController : ControllerBase
         ServiceUnavailableException? runnerFailure = null;
         bool allPassed = true;
 
+        var executionBudget = TimeSpan.FromSeconds(30);
+        var executionStart = DateTime.UtcNow;
+
         try
         {
             foreach (var tc in testCases)
             {
+                if (DateTime.UtcNow - executionStart > executionBudget)
+                {
+                    finalStatus = SubmissionStatus.TimedOut;
+                    allPassed = false;
+                    break;
+                }
                 var runReq = new RunRequest(
                     Language: "python",
                     Code: request.Code,
@@ -572,8 +597,7 @@ public class ExercisesController : ControllerBase
 
         await using (var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
-            await _db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT pg_advisory_xact_lock(hashtext('sub:' || {studentId} || ':' || {id}));", ct);
+            await _db.AcquireAdvisoryLockAsync($"sub:{studentId}:{id}", ct);
 
             var sub = await _db.ExerciseSubmissions.FirstOrDefaultAsync(s => s.Id == submissionId, ct);
             if (sub == null)

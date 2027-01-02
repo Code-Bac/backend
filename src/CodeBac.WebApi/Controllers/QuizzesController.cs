@@ -452,6 +452,13 @@ public class QuizzesController : ControllerBase
             attempt = foundAttempt;
             expiresAt = attempt.GetExpiresAt(durationMinutes, graceMinutes);
 
+            if (attempt.Status == QuizAttemptStatus.Submitted)
+            {
+                throw new ConflictException(
+                    "This quiz attempt has already been submitted.",
+                    ErrorCodes.AttemptAlreadySubmitted);
+            }
+
             if (attempt.Status == QuizAttemptStatus.Expired ||
                 (attempt.Status == QuizAttemptStatus.InProgress && attempt.IsExpiredAt(now, durationMinutes, graceMinutes)))
             {
@@ -546,8 +553,17 @@ public class QuizzesController : ControllerBase
         SaveAnswersRequest request,
         CancellationToken ct)
     {
+        var rawAnswers = request.Answers ?? [];
+        if (rawAnswers.Count > 200)
+        {
+            throw new AppException(
+                "Answers payload cannot exceed 200 items.",
+                ErrorCodes.ValidationError,
+                400);
+        }
+
         var submittedByQuestion = new Dictionary<Guid, Guid?>();
-        foreach (var answer in request.Answers ?? [])
+        foreach (var answer in rawAnswers)
         {
             if (answer is null)
             {
@@ -738,6 +754,13 @@ public class QuizzesController : ControllerBase
             }
 
             var expiresAt = attempt.GetExpiresAt(durationMinutes, graceMinutes);
+            if (attempt.Status == QuizAttemptStatus.Submitted)
+            {
+                throw new ConflictException(
+                    "This quiz attempt has already been submitted.",
+                    ErrorCodes.AttemptAlreadySubmitted);
+            }
+
             if (attempt.Status == QuizAttemptStatus.Expired || attempt.IsExpiredAt(now, durationMinutes, graceMinutes))
             {
                 // Durable expiry: the consumed slot is committed *before* the 409 is written.
@@ -778,9 +801,23 @@ public class QuizzesController : ControllerBase
 
             // Payload validation: one entry per question, every question allocated,
             // every selected option belonging to its question.
-            var submittedByQuestion = new Dictionary<Guid, Guid?>();
-            foreach (var answer in request.Answers ?? [])
+            var rawAnswers = request.Answers ?? [];
+            if (rawAnswers.Count > 200)
             {
+                throw new AppException(
+                    "Answers payload cannot exceed 200 items.",
+                    ErrorCodes.ValidationError,
+                    400);
+            }
+
+            var submittedByQuestion = new Dictionary<Guid, Guid?>();
+            foreach (var answer in rawAnswers)
+            {
+                if (answer is null)
+                {
+                    throw new AppException("Answer items cannot be null.", ErrorCodes.ValidationError, 400);
+                }
+
                 if (!submittedByQuestion.TryAdd(answer.QuestionId, answer.SelectedOptionId))
                 {
                     throw new AppException(
@@ -790,9 +827,10 @@ public class QuizzesController : ControllerBase
                 }
             }
 
+            var allocatedIds = allocated.Select(a => a.QuestionId).ToHashSet();
             foreach (var questionId in submittedByQuestion.Keys)
             {
-                if (allocated.All(a => a.QuestionId != questionId))
+                if (!allocatedIds.Contains(questionId))
                 {
                     throw new AppException(
                         $"Question '{questionId}' is not part of this attempt.",

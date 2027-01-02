@@ -1916,6 +1916,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2192,6 +2202,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2207,6 +2227,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2275,6 +2305,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2317,6 +2357,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2378,6 +2428,16 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2487,6 +2547,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2528,16 +2598,6 @@
           },
           "400": {
             "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2606,6 +2666,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3823,6 +3893,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "content": {
@@ -3942,6 +4022,16 @@
               }
             }
           },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "503": {
             "description": "Service Unavailable",
             "content": {
@@ -4020,6 +4110,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -4082,6 +4182,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4413,6 +4523,16 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7114,6 +7234,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -8077,14 +8207,17 @@
         "type": "object",
         "properties": {
           "currentPassword": {
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
           "newPassword": {
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
           "confirmPassword": {
+            "maxLength": 128,
             "type": "string",
             "nullable": true
           }
@@ -8217,11 +8350,16 @@
         "additionalProperties": false
       },
       "ForgotPasswordDto": {
+        "required": [
+          "email"
+        ],
         "type": "object",
         "properties": {
           "email": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string",
-            "nullable": true
+            "format": "email"
           }
         },
         "additionalProperties": false
@@ -8765,15 +8903,22 @@
         "additionalProperties": false
       },
       "LoginDto": {
+        "required": [
+          "email",
+          "password"
+        ],
         "type": "object",
         "properties": {
           "email": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string",
-            "nullable": true
+            "format": "email"
           },
           "password": {
-            "type": "string",
-            "nullable": true
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -8861,13 +9006,6 @@
           "bestScore": {
             "type": "number",
             "format": "double",
-            "nullable": true
-          },
-          "questions": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MockExamQuestionDto"
-            },
             "nullable": true
           }
         },
@@ -9068,23 +9206,28 @@
         "type": "object",
         "properties": {
           "fullName": {
+            "maxLength": 100,
             "minLength": 1,
             "type": "string"
           },
           "email": {
+            "maxLength": 256,
             "minLength": 1,
             "type": "string",
             "format": "email"
           },
           "password": {
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
           "confirmPassword": {
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
           "linkingCode": {
+            "maxLength": 32,
             "minLength": 1,
             "type": "string"
           }
@@ -10009,29 +10152,43 @@
         "additionalProperties": false
       },
       "ResendConfirmationDto": {
+        "required": [
+          "email"
+        ],
         "type": "object",
         "properties": {
           "email": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string",
-            "nullable": true
+            "format": "email"
           }
         },
         "additionalProperties": false
       },
       "ResetPasswordDto": {
+        "required": [
+          "email",
+          "newPassword",
+          "token"
+        ],
         "type": "object",
         "properties": {
           "email": {
+            "maxLength": 256,
+            "minLength": 1,
             "type": "string",
-            "nullable": true
+            "format": "email"
           },
           "token": {
-            "type": "string",
-            "nullable": true
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
           },
           "newPassword": {
-            "type": "string",
-            "nullable": true
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -10463,19 +10620,23 @@
         "type": "object",
         "properties": {
           "fullName": {
+            "maxLength": 100,
             "minLength": 1,
             "type": "string"
           },
           "email": {
+            "maxLength": 256,
             "minLength": 1,
             "type": "string",
             "format": "email"
           },
           "password": {
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           },
           "confirmPassword": {
+            "maxLength": 128,
             "minLength": 1,
             "type": "string"
           }
@@ -11058,6 +11219,7 @@
             "format": "uuid"
           },
           "token": {
+            "maxLength": 2048,
             "minLength": 1,
             "type": "string"
           }

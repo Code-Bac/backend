@@ -57,6 +57,7 @@ public class ReviewController : ControllerBase
             .AsNoTracking()
             .Where(r => r.Status == RevisionStatus.PendingReview)
             .OrderBy(r => r.CreatedAt)
+            .Take(200)
             .Select(r => new RevisionSummaryDto(
                 r.Id,
                 r.EntityType,
@@ -113,12 +114,21 @@ public class ReviewController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> ApproveRevision(Guid id, [FromBody] ApproveRevisionRequest? request, CancellationToken ct)
     {
+        if (request?.Comments is { Length: > 2000 })
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["comments"] = ["Review comments cannot exceed 2000 characters."]
+                });
+        }
+
         var reviewerId = RequireReviewer();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('rev-approve:' || {id}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"rev-approve:{id}", ct);
 
         var revision = await _db.ContentRevisions
             .FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -126,6 +136,11 @@ public class ReviewController : ControllerBase
         if (revision == null)
         {
             throw new NotFoundException("Revision", id);
+        }
+
+        if (revision.AuthorId == reviewerId)
+        {
+            throw new ForbiddenException("Reviewers cannot approve revisions they authored.");
         }
 
         if (revision.Status != RevisionStatus.PendingReview)
@@ -244,12 +259,21 @@ public class ReviewController : ControllerBase
             throw new AppException("Review comments are required.", ErrorCodes.CommentsRequired, StatusCodes.Status400BadRequest);
         }
 
+        if (request.Comments.Trim().Length > 2000)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["comments"] = ["Review comments cannot exceed 2000 characters."]
+                });
+        }
+
         var reviewerId = RequireReviewer();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
 
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('rev-approve:' || {id}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"rev-approve:{id}", ct);
 
         var revision = await _db.ContentRevisions
             .FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -257,6 +281,11 @@ public class ReviewController : ControllerBase
         if (revision == null)
         {
             throw new NotFoundException("Revision", id);
+        }
+
+        if (revision.AuthorId == reviewerId)
+        {
+            throw new ForbiddenException("Reviewers cannot review revisions they authored.");
         }
 
         if (revision.Status != RevisionStatus.PendingReview)

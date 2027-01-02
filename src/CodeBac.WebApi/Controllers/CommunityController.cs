@@ -1,5 +1,6 @@
 using System.Data;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using CodeBac.Application.Common;
 using CodeBac.Application.DTOs.Community;
 using CodeBac.Application.Interfaces;
@@ -167,6 +168,9 @@ public class CommunityController : ControllerBase
             throw new AppException("Content must be between 10 and 4000 characters.", "VALIDATION_FAILED", 400);
         }
 
+        RejectUnsafeMarkup(title, "title");
+        RejectUnsafeMarkup(content, "content");
+
         if (request.LessonId.HasValue)
         {
             var lessonExists = await _db.Lessons
@@ -212,6 +216,8 @@ public class CommunityController : ControllerBase
         {
             throw new AppException("Content must be between 1 and 4000 characters.", "VALIDATION_FAILED", 400);
         }
+
+        RejectUnsafeMarkup(content, "content");
 
         var postExists = await _db.CommunityPosts.AnyAsync(p => p.Id == id, ct);
         if (!postExists)
@@ -343,5 +349,24 @@ public class CommunityController : ControllerBase
 
         await _db.SaveChangesAsync(ct);
         return NoContent();
+    }
+
+    private static readonly Regex UnsafeMarkupRegex = new(
+        @"<\s*/?\s*(?:script|iframe|object|embed|svg|style)\b|on[a-z]{2,20}\s*=|javascript\s*:|data\s*:\s*text/html",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled,
+        TimeSpan.FromMilliseconds(100));
+
+    private static void RejectUnsafeMarkup(string value, string field)
+    {
+        if (UnsafeMarkupRegex.IsMatch(value))
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    [field] = ["Disallowed HTML tags or script URIs are not permitted."]
+                },
+                ErrorCodes.ValidationError);
+        }
     }
 }

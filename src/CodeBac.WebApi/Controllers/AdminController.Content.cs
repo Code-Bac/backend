@@ -89,8 +89,19 @@ public partial class AdminController
         }
 
         // status=all: merge-paginate live items (published + deleted) with pending & draft new-content revisions.
+        const int maxMergedWindow = 5000;
         var offset = (long)(page - 1) * pageSize;
         var windowLong = (long)page * pageSize;
+        if (windowLong > maxMergedWindow)
+        {
+            throw new ValidationAppException(
+                "One or more validation errors occurred.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["page"] = [$"Deep pagination for status=all is limited to the first {maxMergedWindow} items."]
+                },
+                ErrorCodes.ValidationError);
+        }
         var liveQuery = descriptor.QueryLiveForAdmin(_db, includePublished: true, includeDeleted: true);
         var openRevQuery = _db.ContentRevisions
             .AsNoTracking()
