@@ -70,7 +70,7 @@ public class AuthValidatorsTests
     [Theory]
     [InlineData("")]
     [InlineData("SHORT")]
-    [InlineData("123456789")]
+    [InlineData("1234567890123")]
     public void ParentRegisterValidator_RejectsInvalidLinkingCodeLength(string linkingCode)
     {
         var dto = ValidParent() with { LinkingCode = linkingCode };

@@ -183,6 +183,7 @@ public class TutorTests : IClassFixture<TestWebApplicationFactory>
             {
                 StudentId = studentId,
                 LessonId = lesson.Id,
+                InteractionType = AiInteractionType.Hint,
                 Prompt = $"HINT_REQUEST:{Guid.NewGuid()}",
                 Response = "Internal exercise hint",
                 CreatedAt = DateTime.UtcNow.AddMinutes(-2)

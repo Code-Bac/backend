@@ -608,7 +608,7 @@ public class ConcurrencyRaceTests : IClassFixture<TestWebApplicationFactory>
         }
 
         await using var verifyDb = GetDbContext();
-        var scopeName = $"lesson-progress:{studentId}:{lesson.Id}";
+        var scopeName = $"u:{studentId}:PATCH:lesson-progress:{studentId}:{lesson.Id}";
         (await verifyDb.IdempotencyRecords.AsNoTracking()
                 .CountAsync(r => r.Scope == scopeName && r.Key == idempotencyKey))
             .Should().Be(1, "only one IdempotencyRecord must be stored");

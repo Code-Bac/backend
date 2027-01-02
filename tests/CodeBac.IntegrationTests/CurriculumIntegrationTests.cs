@@ -261,7 +261,7 @@ public class CurriculumIntegrationTests : IClassFixture<TestWebApplicationFactor
         await db.SaveChangesAsync();
 
         // Act
-        var response = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed));
+        var response = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed), TestJson.Options);
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.Conflict);
@@ -291,7 +291,7 @@ public class CurriculumIntegrationTests : IClassFixture<TestWebApplicationFactor
         await db.SaveChangesAsync();
 
         // Act 1: First PATCH
-        var response1 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed));
+        var response1 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed), TestJson.Options);
         response1.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Verify points updated
@@ -299,7 +299,7 @@ public class CurriculumIntegrationTests : IClassFixture<TestWebApplicationFactor
         profile.TotalPoints.Should().Be(initialPoints + 10);
 
         // Act 2: Idempotent duplicate PATCH
-        var response2 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed));
+        var response2 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed), TestJson.Options);
         response2.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Verify points not awarded again

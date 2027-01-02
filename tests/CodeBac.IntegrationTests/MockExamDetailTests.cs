@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using CodeBac.Application.DTOs.Assessments;
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
@@ -39,6 +40,7 @@ public class MockExamDetailTests : IClassFixture<TestWebApplicationFactory>
         raw.Should().NotContain("isCorrect");
         raw.Should().NotContain("correctAnswer");
         raw.Should().NotContain("explanation");
+        raw.Should().NotContain("\"questions\"", "pre-attempt detail must withhold exam questions until a timed attempt starts");
 
         var dto = await resp.Content.ReadFromJsonAsync<MockExamDetailDto>(TestJson.Options);
         dto.Should().NotBeNull();
@@ -47,9 +49,27 @@ public class MockExamDetailTests : IClassFixture<TestWebApplicationFactory>
         dto.DurationMinutes.Should().Be(exam.DurationMinutes);
         dto.MaxAttempts.Should().Be(exam.MaxAttempts);
         dto.QuestionCount.Should().Be(3);
-        dto.Questions.Should().HaveCount(3);
-        dto.Questions.Should().OnlyContain(q => q.Options.Count == 2);
-        dto.Questions.Select(q => q.QuestionId).Should().ContainInOrder(questions.Select(q => q.Id));
+
+        // Questions are revealed only after starting an attempt and never include answer keys.
+        var startResp = await client.PostAsync($"/api/v1/mock-exams/{exam.Id}/attempts", null);
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<MockExamStartDto>(TestJson.Options);
+        started.Should().NotBeNull();
+        started!.QuestionCount.Should().Be(3);
+
+        var attemptResp = await client.GetAsync($"/api/v1/mock-exams/{exam.Id}/attempts/{started.AttemptId}");
+        attemptResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var attemptRaw = await attemptResp.Content.ReadAsStringAsync();
+        attemptRaw.Should().NotContain(SecretExplanation);
+        attemptRaw.Should().NotContain("isCorrect");
+        attemptRaw.Should().NotContain("correctAnswer");
+        attemptRaw.Should().NotContain("explanation");
+
+        var attemptDto = JsonSerializer.Deserialize<MockExamAttemptDto>(attemptRaw, TestJson.Options);
+        attemptDto.Should().NotBeNull();
+        attemptDto!.Questions.Should().HaveCount(3);
+        attemptDto.Questions.Should().OnlyContain(q => q.Options.Count == 2);
+        attemptDto.Questions.Select(q => q.QuestionId).Should().ContainInOrder(questions.Select(q => q.Id));
     }
 
     [Fact]
@@ -83,13 +103,22 @@ public class MockExamDetailTests : IClassFixture<TestWebApplicationFactory>
 
         var client = _factory.CreateAuthenticatedClient(studentId);
 
-        var first = await (await client.GetAsync($"/api/v1/mock-exams/{exam.Id}"))
+        var detail = await (await client.GetAsync($"/api/v1/mock-exams/{exam.Id}"))
             .Content.ReadFromJsonAsync<MockExamDetailDto>(TestJson.Options);
-        var second = await (await client.GetAsync($"/api/v1/mock-exams/{exam.Id}"))
-            .Content.ReadFromJsonAsync<MockExamDetailDto>(TestJson.Options);
+        detail!.QuestionCount.Should().Be(4, "soft-deleted questions must be excluded");
 
-        first!.QuestionCount.Should().Be(4, "soft-deleted questions must be excluded");
-        first.Questions.Select(q => q.QuestionId).Should().Equal(expectedQuestions.Select(q => q.Id));
+        var startResp = await client.PostAsync($"/api/v1/mock-exams/{exam.Id}/attempts", null);
+        startResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var started = await startResp.Content.ReadFromJsonAsync<MockExamStartDto>(TestJson.Options);
+        started.Should().NotBeNull();
+        started!.QuestionCount.Should().Be(4);
+
+        var first = await (await client.GetAsync($"/api/v1/mock-exams/{exam.Id}/attempts/{started.AttemptId}"))
+            .Content.ReadFromJsonAsync<MockExamAttemptDto>(TestJson.Options);
+        var second = await (await client.GetAsync($"/api/v1/mock-exams/{exam.Id}/attempts/{started.AttemptId}"))
+            .Content.ReadFromJsonAsync<MockExamAttemptDto>(TestJson.Options);
+
+        first!.Questions.Select(q => q.QuestionId).Should().Equal(expectedQuestions.Select(q => q.Id));
         first.Questions.Select(q => q.Order).Should().Equal(1, 2, 3, 4);
         second!.Questions.Select(q => q.QuestionId).Should().Equal(first.Questions.Select(q => q.QuestionId));
     }

@@ -372,6 +372,7 @@ public class HintTests : IClassFixture<TestWebApplicationFactory>
             Id = Guid.NewGuid(),
             StudentId = studentId,
             LessonId = exercise.LessonId,
+            InteractionType = AiInteractionType.Hint,
             Prompt = $"HINT_REQUEST:{exercise.Id}",
             Response = "legacy row",
             CreatedAt = DateTime.UtcNow

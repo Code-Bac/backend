@@ -183,6 +183,7 @@ public class TutorHistoryTests : IClassFixture<TestWebApplicationFactory>
             {
                 StudentId = studentId,
                 LessonId = lesson.Id,
+                InteractionType = AiInteractionType.Hint,
                 Prompt = $"HINT_REQUEST:{Guid.NewGuid()}",
                 Response = "INTERNAL_HINT_TEXT_SHOULD_NOT_APPEAR",
                 CreatedAt = DateTime.UtcNow.AddMinutes(-2)

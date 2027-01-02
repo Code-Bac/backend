@@ -290,9 +290,9 @@ public class DeploymentReadinessTests : IClassFixture<TestWebApplicationFactory>
             builder.UseSetting("Jwt:Audience", "CodeBacClient");
             builder.UseSetting("Jwt:ExpiresMinutes", "30");
             builder.UseSetting("Runner:BaseUrl", "http://localhost:8199");
-            builder.UseSetting("Runner:InternalKey", "test-runner-key");
+            builder.UseSetting("Runner:InternalKey", "test-runner-key-minimum-32-characters-long!");
             builder.UseSetting("AiService:BaseUrl", "http://localhost:8198");
-            builder.UseSetting("AiService:InternalKey", "test-ai-key");
+            builder.UseSetting("AiService:InternalKey", "test-ai-key-minimum-32-characters-long!!");
             builder.ConfigureAppConfiguration((_, config) =>
             {
                 config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -306,9 +306,9 @@ public class DeploymentReadinessTests : IClassFixture<TestWebApplicationFactory>
                     ["Jwt:Audience"] = "CodeBacClient",
                     ["Jwt:ExpiresMinutes"] = "30",
                     ["Runner:BaseUrl"] = "http://localhost:8199",
-                    ["Runner:InternalKey"] = "test-runner-key",
+                    ["Runner:InternalKey"] = "test-runner-key-minimum-32-characters-long!",
                     ["AiService:BaseUrl"] = "http://localhost:8198",
-                    ["AiService:InternalKey"] = "test-ai-key"
+                    ["AiService:InternalKey"] = "test-ai-key-minimum-32-characters-long!!"
                 });
             });
         }

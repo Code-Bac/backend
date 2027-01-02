@@ -60,7 +60,8 @@ public class PointsInvariantTests : IClassFixture<TestWebApplicationFactory>
                 var (_, _, lesson) = await SeedCurriculumHierarchyAsync(db);
                 var r1 = await client.PatchAsJsonAsync(
                     $"/api/v1/lessons/{lesson.Id}/progress",
-                    new ProgressUpdateDto(ProgressStatus.Completed));
+                    new ProgressUpdateDto(ProgressStatus.Completed),
+                    TestJson.Options);
                 r1.StatusCode.Should().Be(HttpStatusCode.OK);
                 using (var doc1 = JsonDocument.Parse(await r1.Content.ReadAsStringAsync()))
                 {
@@ -69,7 +70,8 @@ public class PointsInvariantTests : IClassFixture<TestWebApplicationFactory>
 
                 var r2 = await client.PatchAsJsonAsync(
                     $"/api/v1/lessons/{lesson.Id}/progress",
-                    new ProgressUpdateDto(ProgressStatus.Completed));
+                    new ProgressUpdateDto(ProgressStatus.Completed),
+                    TestJson.Options);
                 r2.StatusCode.Should().Be(HttpStatusCode.OK);
                 using (var doc2 = JsonDocument.Parse(await r2.Content.ReadAsStringAsync()))
                 {
@@ -279,7 +281,8 @@ public class PointsInvariantTests : IClassFixture<TestWebApplicationFactory>
         // 3. Complete no-exercise manual lesson (+10)
         var lessonResp = await client.PatchAsJsonAsync(
             $"/api/v1/lessons/{manualLessonId}/progress",
-            new ProgressUpdateDto(ProgressStatus.Completed));
+            new ProgressUpdateDto(ProgressStatus.Completed),
+            TestJson.Options);
         lessonResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         // 4. Submit mock exam

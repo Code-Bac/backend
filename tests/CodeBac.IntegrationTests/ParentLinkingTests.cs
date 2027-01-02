@@ -259,7 +259,7 @@ public class ParentLinkingTests : IClassFixture<TestWebApplicationFactory>
         var newDto = await regenResp.Content.ReadFromJsonAsync<LinkingCodeDto>(TestJson.Options);
         newDto.Should().NotBeNull();
         newDto!.Code.Should().NotBe("PRIOR001");
-        newDto.Code.Should().HaveLength(8);
+        newDto.Code.Should().HaveLength(10);
         newDto.IsUsed.Should().BeFalse();
 
         // Prior code fails

@@ -162,11 +162,16 @@ public class ProblemDetailsContractTests : IClassFixture<TestWebApplicationFacto
             }
             case 429:
             {
-                var client = _factory.CreateAuthenticatedClient(Guid.NewGuid());
+                using var customFactory = _factory.WithWebHostBuilder(b => b.ConfigureServices(s =>
+                {
+                    s.RemoveAll<ICodeRunner>();
+                    s.AddSingleton<ICodeRunner>(new StubOkCodeRunner());
+                }));
+                var client = CreateAuthClient(customFactory);
                 HttpResponseMessage? last = null;
                 for (var i = 0; i < 11; i++)
                 {
-                    last = await client.GetAsync("/api/v1/code/languages");
+                    last = await client.PostAsJsonAsync("/api/v1/code/run", new { language = "python", code = "print(1)", timeoutSeconds = 2 });
                 }
                 return last!;
             }
@@ -199,10 +204,19 @@ public class ProblemDetailsContractTests : IClassFixture<TestWebApplicationFacto
 
     private HttpClient CreateAuthClient(Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> customFactory)
     {
-        using var tokenSource = _factory.CreateAuthenticatedClient(Guid.NewGuid());
+        var userId = Guid.NewGuid();
         var client = customFactory.CreateClient();
-        client.DefaultRequestHeaders.Authorization = tokenSource.DefaultRequestHeaders.Authorization;
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(TestAuthHandler.SchemeName);
+        client.DefaultRequestHeaders.Add("X-Test-User-Id", userId.ToString());
+        client.DefaultRequestHeaders.Add("X-Test-Role", "student");
         return client;
+    }
+
+    private sealed class StubOkCodeRunner : ICodeRunner
+    {
+        public Task<RunResult> ExecuteAsync(RunRequest request, CancellationToken ct = default) =>
+            Task.FromResult(new RunResult(true, "Success", 0, "1\n", "", 1));
     }
 
     private sealed class ThrowingCodeRunner : ICodeRunner

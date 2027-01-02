@@ -382,7 +382,7 @@ public class Sprint5ProgressTests : IClassFixture<TestWebApplicationFactory>
         var first = await client.GetAsync("/api/v1/users/me/linking-code");
         first.StatusCode.Should().Be(HttpStatusCode.OK);
         var firstDto = await first.Content.ReadFromJsonAsync<LinkingCodeDto>(TestJson.Options);
-        firstDto!.Code.Should().NotBeNullOrWhiteSpace().And.HaveLength(8);
+        firstDto!.Code.Should().NotBeNullOrWhiteSpace().And.HaveLength(10);
         firstDto.Code.Should().NotBe(usedCode);
         firstDto.IsUsed.Should().BeFalse();
 

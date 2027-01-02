@@ -7,6 +7,7 @@ using CodeBac.Domain.Enums;
 using CodeBac.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
 
@@ -63,10 +64,17 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
         var (studentId, parentId, adminId, reviewerId, subjectId, lessonId, quizId, questionId, correctOptionId) =
             await SeedPerformanceDatasetAsync();
 
-        using var studentClient = _factory.CreateAuthenticatedClient(studentId, "student");
-        using var parentClient = _factory.CreateAuthenticatedClient(parentId, "parent");
-        using var adminClient = _factory.CreateAuthenticatedClient(adminId, "admin");
-        using var reviewerClient = _factory.CreateAuthenticatedClient(reviewerId, "reviewer");
+        await using var loadFactory = _factory.WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["RateLimiting:GlobalPermitLimit"] = "10000",
+                ["RateLimiting:ReadHeavyPermitLimit"] = "10000"
+            })));
+
+        using var studentClient = CreateLoadClient(loadFactory, studentId, "student");
+        using var parentClient = CreateLoadClient(loadFactory, parentId, "parent");
+        using var adminClient = CreateLoadClient(loadFactory, adminId, "admin");
+        using var reviewerClient = CreateLoadClient(loadFactory, reviewerId, "reviewer");
 
         const int readSamples = 20;
         var simpleReadEndpoints = new (string Name, HttpClient Client, string Url)[]
@@ -366,6 +374,19 @@ public class LoadProfileTests : IClassFixture<TestWebApplicationFactory>
 
         await db.SaveChangesAsync();
         return (studentId, parentId, adminId, reviewerId, subject.Id, lesson.Id, quiz.Id, question.Id, optRight.Id);
+    }
+
+    private static HttpClient CreateLoadClient(
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory,
+        Guid userId,
+        string role)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue(TestAuthHandler.SchemeName);
+        client.DefaultRequestHeaders.Add("X-Test-User-Id", userId.ToString());
+        client.DefaultRequestHeaders.Add("X-Test-Role", role);
+        return client;
     }
 
     private static string FindRepoRoot()

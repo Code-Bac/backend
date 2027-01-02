@@ -75,13 +75,11 @@ public class TextbookReferenceTests : IClassFixture<TestWebApplicationFactory>
         quizSubmit!.Feedback.Single(f => f.QuestionId == fixture.QuestionId)
             .TextbookReference.Should().Be("Unit 3, Q12");
 
-        // 6. Mock exam detail via GET /api/v1/mock-exams/{id}
+        // 6. Mock exam detail via GET /api/v1/mock-exams/{id} (metadata only; questions withheld pre-attempt)
         var examResp = await client.GetAsync($"/api/v1/mock-exams/{fixture.MockExamId}");
         examResp.StatusCode.Should().Be(HttpStatusCode.OK);
         var examDetail = await examResp.Content.ReadFromJsonAsync<MockExamDetailDto>(TestJson.Options);
-        var examQuestion = examDetail!.Questions.Single(q => q.QuestionId == fixture.QuestionId);
-        examQuestion.Difficulty.Should().Be("Hard");
-        examQuestion.TextbookReference.Should().Be("Unit 3, Q12");
+        examDetail!.QuestionCount.Should().Be(1);
 
         // 7. Mock exam attempt via start + GET /api/v1/mock-exams/{id}/attempts/{attemptId}
         var startExamResp = await client.PostAsync($"/api/v1/mock-exams/{fixture.MockExamId}/attempts", null);
@@ -165,19 +163,11 @@ public class TextbookReferenceTests : IClassFixture<TestWebApplicationFactory>
         var quizSubmit = await submitQuizResp.Content.ReadFromJsonAsync<QuizSubmissionResultDto>(TestJson.Options);
         quizSubmit!.Feedback.Single().TextbookReference.Should().BeNull();
 
-        // 5. Mock exam detail + attempt
+        // 5. Mock exam detail (metadata only) + attempt
         var examResp = await client.GetAsync($"/api/v1/mock-exams/{fixture.MockExamId}");
         examResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var examJson = await examResp.Content.ReadAsStringAsync();
-        using (var doc = JsonDocument.Parse(examJson))
-        {
-            var qElem = doc.RootElement.GetProperty("questions")[0];
-            AssertNullOrAbsent(qElem, "textbookReference");
-            AssertNullOrAbsent(qElem, "difficulty");
-        }
-        var examDetail = JsonSerializer.Deserialize<MockExamDetailDto>(examJson, TestJson.Options);
-        examDetail!.Questions.Single().TextbookReference.Should().BeNull();
-        examDetail.Questions.Single().Difficulty.Should().BeNull();
+        var examDetail = await examResp.Content.ReadFromJsonAsync<MockExamDetailDto>(TestJson.Options);
+        examDetail!.QuestionCount.Should().Be(1);
 
         var startExamResp = await client.PostAsync($"/api/v1/mock-exams/{fixture.MockExamId}/attempts", null);
         startExamResp.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -185,7 +175,14 @@ public class TextbookReferenceTests : IClassFixture<TestWebApplicationFactory>
 
         var examAttemptResp = await client.GetAsync($"/api/v1/mock-exams/{fixture.MockExamId}/attempts/{startedExam!.AttemptId}");
         examAttemptResp.StatusCode.Should().Be(HttpStatusCode.OK);
-        var examAttempt = await examAttemptResp.Content.ReadFromJsonAsync<MockExamAttemptDto>(TestJson.Options);
+        var examAttemptJson = await examAttemptResp.Content.ReadAsStringAsync();
+        using (var doc = JsonDocument.Parse(examAttemptJson))
+        {
+            var qElem = doc.RootElement.GetProperty("questions")[0];
+            AssertNullOrAbsent(qElem, "textbookReference");
+            AssertNullOrAbsent(qElem, "difficulty");
+        }
+        var examAttempt = JsonSerializer.Deserialize<MockExamAttemptDto>(examAttemptJson, TestJson.Options);
         examAttempt!.Questions.Single().TextbookReference.Should().BeNull();
         examAttempt.Questions.Single().Difficulty.Should().BeNull();
     }

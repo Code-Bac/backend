@@ -331,7 +331,7 @@ public class LessonCompletionTests : IClassFixture<TestWebApplicationFactory>
         var (studentId, subject, lesson, _) = await SeedLessonWithExercisesAsync(db, exerciseCount: 0);
         var client = _factory.CreateAuthenticatedClient(studentId);
 
-        var resp1 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed));
+        var resp1 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed), TestJson.Options);
         resp1.StatusCode.Should().Be(HttpStatusCode.OK);
         using (var doc1 = JsonDocument.Parse(await resp1.Content.ReadAsStringAsync()))
         {
@@ -341,7 +341,7 @@ public class LessonCompletionTests : IClassFixture<TestWebApplicationFactory>
         }
 
         // Retrying manual completion never awards again
-        var resp2 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed));
+        var resp2 = await client.PatchAsJsonAsync($"/api/v1/lessons/{lesson.Id}/progress", new ProgressUpdateDto(ProgressStatus.Completed), TestJson.Options);
         resp2.StatusCode.Should().Be(HttpStatusCode.OK);
         using (var doc2 = JsonDocument.Parse(await resp2.Content.ReadAsStringAsync()))
         {

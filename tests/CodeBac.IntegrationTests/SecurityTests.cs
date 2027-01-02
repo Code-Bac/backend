@@ -4,6 +4,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using CodeBac.Application.Common;
+using CodeBac.Application.DTOs.Assessments;
 using CodeBac.Application.DTOs.Exercises;
 using CodeBac.Application.Interfaces;
 using CodeBac.Domain.Entities;
@@ -12,6 +14,7 @@ using CodeBac.Infrastructure.Identity;
 using CodeBac.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -319,6 +322,265 @@ public class SecurityTests : IClassFixture<CustomWebApplicationFactory>, IClassF
             allHeaderValues.Should().NotContainEquivalentOf(piiEmail);
             allHeaderValues.Should().NotContainEquivalentOf(piiName);
             allHeaderValues.Should().NotContainEquivalentOf(studentId.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task SecurityHeaders_And_AuthNoStoreCache_AreApplied()
+    {
+        var client = _authFactory.CreateClient();
+        var healthResp = await client.GetAsync("/health");
+        healthResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        healthResp.Headers.GetValues("X-Content-Type-Options").Should().Contain("nosniff");
+        healthResp.Headers.GetValues("X-Frame-Options").Should().Contain("DENY");
+        healthResp.Headers.GetValues("Referrer-Policy").Should().Contain("no-referrer");
+        healthResp.Headers.GetValues("Content-Security-Policy").Should().Contain("default-src 'none'; frame-ancestors 'none'");
+
+        var authResp = await client.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = $"hdr_{Guid.NewGuid():N}@codebac.test",
+            password = "WrongPassword123!"
+        });
+        authResp.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        authResp.Headers.CacheControl?.NoStore.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ResetPassword_ReturnsUniform400_PreventingEmailEnumeration()
+    {
+        var client = _authFactory.CreateClient();
+        var existingEmail = $"sec_reset_{Guid.NewGuid():N}@codebac.test";
+        const string password = "SecurePassword123!";
+
+        var reg = await client.PostAsJsonAsync("/api/v1/auth/register/student", new
+        {
+            fullName = "Reset Test Student",
+            email = existingEmail,
+            password,
+            confirmPassword = password
+        });
+        reg.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var unknownResp = await client.PostAsJsonAsync("/api/v1/auth/reset-password", new
+        {
+            email = $"missing_{Guid.NewGuid():N}@codebac.test",
+            token = "invalid-token",
+            newPassword = "NewSecurePassword123!"
+        });
+        var existingBadTokenResp = await client.PostAsJsonAsync("/api/v1/auth/reset-password", new
+        {
+            email = existingEmail,
+            token = "invalid-token",
+            newPassword = "NewSecurePassword123!"
+        });
+
+        unknownResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        existingBadTokenResp.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var unknownDoc = JsonDocument.Parse(await unknownResp.Content.ReadAsStringAsync());
+        using var existingDoc = JsonDocument.Parse(await existingBadTokenResp.Content.ReadAsStringAsync());
+        unknownDoc.RootElement.GetProperty("detail").GetString()
+            .Should().Be(existingDoc.RootElement.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task SuspendedUser_JwtIsImmediatelyRejected()
+    {
+        var client = _authFactory.CreateClient();
+        var email = $"sec_ban_{Guid.NewGuid():N}@codebac.test";
+        const string password = "SecurePassword123!";
+
+        var reg = await client.PostAsJsonAsync("/api/v1/auth/register/student", new
+        {
+            fullName = "Ban Target Student",
+            email,
+            password,
+            confirmPassword = password
+        });
+        reg.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        Guid studentId;
+        using (var scope = _authFactory.Services.CreateScope())
+        {
+            var um = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            var appUser = await um.FindByEmailAsync(email);
+            var token = await um.GenerateEmailConfirmationTokenAsync(appUser!);
+            await um.ConfirmEmailAsync(appUser!, token);
+            var domainUser = await db.Users.FirstAsync(u => u.Id == appUser!.Id);
+            domainUser.EmailVerified = true;
+            await db.SaveChangesAsync();
+            studentId = appUser!.Id;
+        }
+
+        var loginResp = await client.PostAsJsonAsync("/api/v1/auth/login", new { email, password });
+        loginResp.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var loginDoc = JsonDocument.Parse(await loginResp.Content.ReadAsStringAsync());
+        var accessToken = loginDoc.RootElement.GetProperty("accessToken").GetString()!;
+
+        // Valid before suspension
+        using (var beforeReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/users/me"))
+        {
+            beforeReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            (await client.SendAsync(beforeReq)).StatusCode.Should().Be(HttpStatusCode.OK);
+        }
+
+        // Suspend user and invalidate cache
+        using (var scope = _authFactory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+            var user = await db.Users.FirstAsync(u => u.Id == studentId);
+            user.IsActive = false;
+            await db.SaveChangesAsync();
+            scope.ServiceProvider.GetRequiredService<IUserSessionValidator>().InvalidateUser(studentId);
+        }
+
+        // Previously issued JWT must now be rejected immediately
+        using (var afterReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/users/me"))
+        {
+            afterReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            (await client.SendAsync(afterReq)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+    }
+
+    [Fact]
+    public async Task MockExamsList_IsolatesAttemptsAndScoresPerStudent()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        var studentA = Guid.NewGuid();
+        var studentB = Guid.NewGuid();
+        var subject = new Subject { Id = Guid.NewGuid(), TitleAr = "مادة", TitleEn = $"SecSub_{Guid.NewGuid():N}", CreatedAt = DateTime.UtcNow };
+        var exam = new MockExam { Id = Guid.NewGuid(), SubjectId = subject.Id, Title = "Sec Mock Exam", DurationMinutes = 30, MaxAttempts = 2, ScorePolicy = "highest", CreatedAt = DateTime.UtcNow };
+
+        db.Users.AddRange(
+            new User { Id = studentA, Email = $"ma_{studentA:N}@codebac.test", FullName = "Student A", Role = UserRole.Student, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow },
+            new User { Id = studentB, Email = $"mb_{studentB:N}@codebac.test", FullName = "Student B", Role = UserRole.Student, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow });
+        db.Subjects.Add(subject);
+        db.MockExams.Add(exam);
+        db.MockExamAttempts.Add(new MockExamAttempt
+        {
+            Id = Guid.NewGuid(),
+            ExamId = exam.Id,
+            StudentId = studentA,
+            StartedAt = DateTime.UtcNow.AddMinutes(-10),
+            SubmittedAt = DateTime.UtcNow.AddMinutes(-5),
+            Score = 95,
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var clientB = _factory.CreateAuthenticatedClient(studentB);
+        var resp = await clientB.GetAsync($"/api/v1/mock-exams?subjectId={subject.Id}");
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        var exams = await resp.Content.ReadFromJsonAsync<List<MockExamSummaryDto>>(TestJson.Options);
+        var target = exams!.Single(e => e.ExamId == exam.Id);
+        target.AttemptsUsed.Should().Be(0, "Student B must never see Student A's attempt count");
+        target.AttemptsRemaining.Should().Be(2);
+        target.BestScore.Should().BeNull("Student B must never see Student A's score");
+    }
+
+    [Fact]
+    public async Task ExercisesAndGovernance_EnforceRoleAndMakerCheckerGuards()
+    {
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<CodeBacDbContext>();
+
+        var adminId = Guid.NewGuid();
+        var parentId = Guid.NewGuid();
+        db.Users.AddRange(
+            new User { Id = adminId, Email = $"adm_{adminId:N}@codebac.test", FullName = "Admin One", Role = UserRole.Admin, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow },
+            new User { Id = parentId, Email = $"par_{parentId:N}@codebac.test", FullName = "Parent One", Role = UserRole.Parent, IsActive = true, EmailVerified = true, CreatedAt = DateTime.UtcNow });
+
+        var selfRev = new ContentRevision
+        {
+            Id = Guid.NewGuid(),
+            EntityType = "subject",
+            AuthorId = adminId,
+            Status = RevisionStatus.PendingReview,
+            ContentSnapshot = "{\"titleAr\":\"ت\",\"titleEn\":\"T\",\"orderIndex\":1}",
+            CreatedAt = DateTime.UtcNow
+        };
+        db.ContentRevisions.Add(selfRev);
+        await db.SaveChangesAsync();
+
+        // Non-student cannot submit exercises
+        var parentClient = _factory.CreateAuthenticatedClient(parentId, "parent");
+        (await parentClient.PostAsJsonAsync($"/api/v1/exercises/{Guid.NewGuid()}/submit", new SubmitExerciseRequest("print(1)")))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Admin cannot demote themselves via promote-reviewer
+        var adminClient = _factory.CreateAuthenticatedClient(adminId, "admin");
+        (await adminClient.PostAsync($"/api/v1/admin/users/{adminId}/promote-reviewer", null))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Reviewer cannot approve their own authored revision
+        var selfReviewerClient = _factory.CreateAuthenticatedClient(adminId, "reviewer");
+        (await selfReviewerClient.PostAsJsonAsync($"/api/v1/review/revisions/{selfRev.Id}/approve", new { comments = "self" }))
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public void SolutionLeakGuard_DetectsTildeFencesIndentedBlocksAndCompactVariants()
+    {
+        var solutions = new[] { "total = a + b\nprint(total)" };
+        SolutionLeakGuard.ContainsBlockedSolution("~~~python\nprint(1)\n~~~", solutions).Should().BeTrue();
+        SolutionLeakGuard.ContainsBlockedSolution("Try:\n    total = a + b\n    print(total)", solutions).Should().BeTrue();
+        SolutionLeakGuard.ContainsBlockedSolution("Just write total=a+b print(total)", solutions).Should().BeTrue();
+        SolutionLeakGuard.ContainsBlockedSolution("Think about adding the two variables before outputting.", solutions).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CookieCsrfGuard_ProductionEnforcesAllowedOriginAndReferer()
+    {
+        await using var prodFactory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Production");
+            TestConfiguration.ApplyHostOverrides(builder);
+            builder.ConfigureAppConfiguration((_, cfg) =>
+            {
+                cfg.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Jwt:Key"] = TestConfiguration.JwtKey,
+                    ["Jwt:Issuer"] = TestConfiguration.JwtIssuer,
+                    ["Jwt:Audience"] = TestConfiguration.JwtAudience,
+                    ["Jwt:ExpiresMinutes"] = "30",
+                    ["Cors:AllowedOrigins:0"] = "https://codebac.vercel.app"
+                });
+            });
+            builder.ConfigureServices(TestConfiguration.ApplyDatabaseOverride);
+        });
+
+        using var client = prodFactory.CreateClient();
+
+        // Missing Origin/Referer -> 403 Forbidden
+        (await client.PostAsync("/api/v1/auth/logout", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PostAsync("/api/v1/auth/refresh", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Disallowed Origin -> 403 Forbidden
+        using (var evilReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout"))
+        {
+            evilReq.Headers.Add("Origin", "https://evil.example");
+            (await client.SendAsync(evilReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        }
+
+        // Allowed Origin passes CSRF guard (204 on /logout, 401 on /refresh without cookie)
+        using (var allowedLogout = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout"))
+        {
+            allowedLogout.Headers.Add("Origin", "https://codebac.vercel.app");
+            (await client.SendAsync(allowedLogout)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+        using (var allowedRefresh = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/refresh"))
+        {
+            allowedRefresh.Headers.Add("Origin", "https://codebac.vercel.app");
+            (await client.SendAsync(allowedRefresh)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        // Referer fallback from allowed origin passes CSRF guard
+        using (var refererReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/logout"))
+        {
+            refererReq.Headers.Add("Referer", "https://codebac.vercel.app/dashboard");
+            (await client.SendAsync(refererReq)).StatusCode.Should().Be(HttpStatusCode.NoContent);
         }
     }
 
