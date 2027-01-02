@@ -14,7 +14,7 @@ internal static class ProblemDetailsWriter
 {
     private const string CorrelationHeader = "X-Correlation-Id";
     private const string ProblemContentType = "application/problem+json";
-    private const int MaxCorrelationIdLength = 128;
+    private const int MaxCorrelationIdLength = 64;
     private static readonly IReadOnlyDictionary<string, string[]> EmptyErrors = new Dictionary<string, string[]>();
 
     public static string SanitizeCorrelationId(string? rawValue)
@@ -32,8 +32,12 @@ internal static class ProblemDetailsWriter
 
         foreach (var ch in trimmed)
         {
-            // Keep strictly printable US-ASCII (no control chars, CR/LF, or non-ASCII) for safe HTTP header reflection.
-            if (ch < 0x20 || ch > 0x7E)
+            // Strict token allowlist prevents CRLF injection and console log-structure spoofing.
+            var allowed = (ch >= 'a' && ch <= 'z') ||
+                          (ch >= 'A' && ch <= 'Z') ||
+                          (ch >= '0' && ch <= '9') ||
+                          ch is '.' or '_' or '-';
+            if (!allowed)
             {
                 return Guid.NewGuid().ToString();
             }
@@ -162,9 +166,7 @@ internal static class ProblemDetailsWriter
 
             foreach (var err in entry.Errors)
             {
-                var msg = !string.IsNullOrWhiteSpace(err.ErrorMessage)
-                    ? err.ErrorMessage
-                    : "The supplied value is invalid.";
+                var msg = SanitizeModelErrorMessage(err);
                 if (!messages.Contains(msg))
                 {
                     messages.Add(msg);
@@ -199,6 +201,21 @@ internal static class ProblemDetailsWriter
         }
 
         return segments.Length == 0 ? "request" : string.Join('.', segments);
+    }
+
+    private static string SanitizeModelErrorMessage(ModelError err)
+    {
+        if (err.Exception is JsonException ||
+            (!string.IsNullOrWhiteSpace(err.ErrorMessage) &&
+             (err.ErrorMessage.Contains("JSON value could not be converted", StringComparison.OrdinalIgnoreCase) ||
+              err.ErrorMessage.Contains("CodeBac.", StringComparison.Ordinal))))
+        {
+            return "The supplied value has an invalid format or type.";
+        }
+
+        return !string.IsNullOrWhiteSpace(err.ErrorMessage)
+            ? err.ErrorMessage
+            : "The supplied value is invalid.";
     }
 
     private static string ToCamelCaseSegment(string segment)

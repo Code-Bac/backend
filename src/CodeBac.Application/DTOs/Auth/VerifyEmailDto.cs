@@ -7,7 +7,6 @@ public record VerifyEmailDto
     [Required]
     public Guid UserId { get; init; }
 
-    [Required]
+    [Required, MaxLength(2048)]
     public string Token { get; init; } = string.Empty;
 }
-

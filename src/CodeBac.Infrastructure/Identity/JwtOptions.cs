@@ -16,7 +16,7 @@ public class JwtOptions : IValidatableObject
     [Required(ErrorMessage = "Jwt:Audience is required.")]
     public string Audience { get; set; } = string.Empty;
 
-    [Range(1, int.MaxValue, ErrorMessage = "Jwt:ExpiresMinutes must be greater than 0.")]
+    [Range(1, 60, ErrorMessage = "Jwt:ExpiresMinutes must be between 1 and 60.")]
     public int ExpiresMinutes { get; set; } = 30;
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

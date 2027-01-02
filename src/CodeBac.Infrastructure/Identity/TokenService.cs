@@ -18,6 +18,8 @@ public class TokenService
 
     public int AccessTokenExpiresInSeconds => _jwtOptions.ExpiresMinutes * 60;
 
+    public const string SecurityStampClaimType = "sec_stamp";
+
     public string GenerateAccessToken(AppUser user, IList<string> roles)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtOptions.Key));
@@ -29,6 +31,10 @@ public class TokenService
             new(JwtRegisteredClaimNames.Email, user.Email!),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
         };
+        if (!string.IsNullOrEmpty(user.SecurityStamp))
+        {
+            claims.Add(new Claim(SecurityStampClaimType, user.SecurityStamp));
+        }
         // Roles are stored title-case ("Student") in Identity, but [Authorize(Roles = "student")]
         // matches claims ordinally — emit the claim lowercased so role gates work in production.
         claims.AddRange(roles.Select(r => new Claim(ClaimTypes.Role, r.ToLowerInvariant())));

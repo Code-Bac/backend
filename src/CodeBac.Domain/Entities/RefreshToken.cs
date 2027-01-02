@@ -9,6 +9,7 @@ public class RefreshToken : BaseEntity
     public string TokenHash { get; set; } = string.Empty;
     public bool IsRevoked { get; set; }
     public DateTime ExpiresAt { get; set; }
+    public DateTime FamilyExpiresAt { get; set; }
 
     // Navigation
     public User User { get; set; } = null!;

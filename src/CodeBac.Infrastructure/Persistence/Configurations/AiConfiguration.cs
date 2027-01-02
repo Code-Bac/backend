@@ -1,4 +1,5 @@
 using CodeBac.Domain.Entities;
+using CodeBac.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -13,6 +14,12 @@ public class AiInteractionConfiguration : IEntityTypeConfiguration<AiInteraction
         e.Property(x => x.Id).HasColumnName("interaction_id");
         e.Property(x => x.StudentId).HasColumnName("student_id");
         e.Property(x => x.LessonId).HasColumnName("lesson_id");
+        e.Property(x => x.InteractionType)
+            .HasColumnName("interaction_type")
+            .HasConversion<string>()
+            .HasMaxLength(32)
+            .HasDefaultValue(AiInteractionType.Tutor)
+            .IsRequired();
         e.Property(x => x.Prompt).HasColumnName("prompt").IsRequired();
         e.Property(x => x.Response).HasColumnName("response").IsRequired();
         e.Property(x => x.SourcesJson).HasColumnName("sources_json").HasColumnType("jsonb");

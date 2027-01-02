@@ -1,5 +1,6 @@
 using CodeBac.Domain.Entities;
 using CodeBac.Domain.Enums;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -7,7 +8,7 @@ using CodeBac.Infrastructure.Identity;
 
 namespace CodeBac.Infrastructure.Persistence;
 
-public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>
+public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>, IDataProtectionKeyContext
 {
     public CodeBacDbContext(DbContextOptions<CodeBacDbContext> options) : base(options) { }
 
@@ -71,6 +72,7 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
     // Infrastructure
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -96,7 +98,7 @@ public class CodeBacDbContext : IdentityDbContext<AppUser, IdentityRole<Guid>, G
         }
 
         return Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext({lockKey}));",
+            $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0));",
             ct);
     }
 }

@@ -23,6 +23,7 @@ public class UsersController : ControllerBase
     private readonly IWeakTopicService _weakTopics;
     private readonly IParentLinkingService _parentLinking;
     private readonly ICurrentUserService _currentUser;
+    private readonly IUserSessionValidator _sessionValidator;
     private readonly TimeProvider _timeProvider;
     private readonly UserManager<AppUser> _userManager;
 
@@ -31,6 +32,7 @@ public class UsersController : ControllerBase
         IWeakTopicService weakTopics,
         IParentLinkingService parentLinking,
         ICurrentUserService currentUser,
+        IUserSessionValidator sessionValidator,
         TimeProvider timeProvider,
         UserManager<AppUser> userManager)
     {
@@ -38,6 +40,7 @@ public class UsersController : ControllerBase
         _weakTopics = weakTopics;
         _parentLinking = parentLinking;
         _currentUser = currentUser;
+        _sessionValidator = sessionValidator;
         _timeProvider = timeProvider;
         _userManager = userManager;
     }
@@ -60,6 +63,11 @@ public class UsersController : ControllerBase
         if (user == null)
         {
             throw new NotFoundException("User", userId);
+        }
+
+        if (!user.IsActive)
+        {
+            throw new ForbiddenException("Account is suspended.", ErrorCodes.AccountSuspended);
         }
 
         var isStudent = user.Role == UserRole.Student;
@@ -166,6 +174,11 @@ public class UsersController : ControllerBase
         if (user == null)
         {
             throw new NotFoundException("User", userId);
+        }
+
+        if (!user.IsActive)
+        {
+            throw new ForbiddenException("Account is suspended.", ErrorCodes.AccountSuspended);
         }
 
         if (request.LeaderboardOptIn.HasValue && user.Role != UserRole.Student)
@@ -345,6 +358,8 @@ public class UsersController : ControllerBase
             await _db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
+
+        _sessionValidator.InvalidateUser(studentId);
 
         // ── 7. Clear the refresh-token cookie ─────────────────────────────────────
         Response.Cookies.Delete(

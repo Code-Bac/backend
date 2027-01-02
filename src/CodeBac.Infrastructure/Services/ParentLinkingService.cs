@@ -12,6 +12,10 @@ namespace CodeBac.Infrastructure.Services;
 
 public sealed class ParentLinkingService : IParentLinkingService
 {
+    private const string CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 unambiguous chars
+    private const int CodeLength = 10; // 50 bits uniform entropy
+    private static readonly TimeSpan DefaultCodeLifetime = TimeSpan.FromHours(72);
+
     private readonly CodeBacDbContext _db;
 
     public ParentLinkingService(CodeBacDbContext db)
@@ -26,7 +30,7 @@ public sealed class ParentLinkingService : IParentLinkingService
             Code = GenerateCode(),
             IsUsed = false,
             RevokedAt = null,
-            ExpiresAt = null,
+            ExpiresAt = now.Add(DefaultCodeLifetime),
             CreatedAt = now
         };
 
@@ -36,8 +40,7 @@ public sealed class ParentLinkingService : IParentLinkingService
         CancellationToken ct = default)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('linking-code:' || {studentId}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"linking-code:{studentId}", ct);
 
         var code = await _db.ParentLinkingCodes
             .AsNoTracking()
@@ -63,8 +66,7 @@ public sealed class ParentLinkingService : IParentLinkingService
         CancellationToken ct = default)
     {
         await using var tx = await _db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('linking-code:' || {studentId}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"linking-code:{studentId}", ct);
 
         var fresh = await IssueFreshCodeAsync(studentId, now, ct);
         await tx.CommitAsync(ct);
@@ -166,8 +168,7 @@ public sealed class ParentLinkingService : IParentLinkingService
                 StatusCodes.Status400BadRequest);
         }
 
-        await _db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtext('parent-link:' || {record.StudentId}));", ct);
+        await _db.AcquireAdvisoryLockAsync($"parent-link:{record.StudentId}", ct);
 
         var alreadyLinked = await _db.ParentStudentRelationships
             .AsNoTracking()
@@ -202,11 +203,6 @@ public sealed class ParentLinkingService : IParentLinkingService
     private static LinkingCodeDto ToDto(ParentLinkingCode code) =>
         new(code.Code, code.CreatedAt, code.IsUsed, code.RevokedAt, code.ExpiresAt);
 
-    private static string GenerateCode()
-    {
-        var bytes = new byte[6];
-        using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(bytes);
-        return Convert.ToBase64String(bytes)[..8].ToUpperInvariant().Replace("+", "A").Replace("/", "B");
-    }
+    private static string GenerateCode() =>
+        RandomNumberGenerator.GetString(CodeAlphabet, CodeLength);
 }

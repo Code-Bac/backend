@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Security.Claims;
 using System.Text;
@@ -15,7 +16,9 @@ using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Middleware;
 using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Http.Resilience;
@@ -28,12 +31,30 @@ namespace CodeBac.WebApi.Extensions;
 
 public static class ServiceCollectionExtensions
 {
+    private const long MaxOutboundResponseBufferBytes = 2 * 1024 * 1024; // 2 MB
+    private const int MinInternalSecretLength = 32;
+
     public static IServiceCollection AddIdentityServices(this IServiceCollection services, IConfiguration config)
     {
         services.AddOptions<JwtOptions>()
             .Bind(config.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
+
+        services.AddMemoryCache();
+        services.AddSingleton<IUserSessionValidator, UserSessionValidator>();
+
+        // Persist Data Protection keys in PostgreSQL so password-reset and email-confirmation
+        // tokens survive container restarts/redeploys.
+        services.AddDataProtection()
+            .SetApplicationName("CodeBac")
+            .PersistKeysToDbContext<CodeBacDbContext>();
+
+        // Limit password-reset / confirmation token lifetime to 1 hour (down from 24h default).
+        services.Configure<DataProtectionTokenProviderOptions>(options =>
+        {
+            options.TokenLifespan = TimeSpan.FromHours(1);
+        });
 
         // Explicitly pin PBKDF2-HMAC-SHA512 (IdentityV3) with >= 100,000 iterations.
         services.Configure<PasswordHasherOptions>(options =>
@@ -44,6 +65,7 @@ public static class ServiceCollectionExtensions
 
         services.AddIdentity<AppUser, IdentityRole<Guid>>(options =>
         {
+            options.User.RequireUniqueEmail = true;
             options.Password.RequiredLength = 8;
             options.Password.RequireUppercase = true;
             options.Password.RequireLowercase = true;
@@ -73,6 +95,7 @@ public static class ServiceCollectionExtensions
                     ValidateAudience = true,
                     ValidateLifetime = true,
                     ValidateIssuerSigningKey = true,
+                    ClockSkew = TimeSpan.FromSeconds(30),
                     ValidIssuer = jwt.Issuer,
                     ValidAudience = jwt.Audience,
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
@@ -80,6 +103,24 @@ public static class ServiceCollectionExtensions
                 };
                 options.Events = new JwtBearerEvents
                 {
+                    OnTokenValidated = async context =>
+                    {
+                        var sub = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
+                                  ?? context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Sub);
+                        if (!Guid.TryParse(sub, out var userId))
+                        {
+                            context.Fail("Invalid token subject.");
+                            return;
+                        }
+
+                        var stamp = context.Principal?.FindFirstValue(TokenService.SecurityStampClaimType);
+                        var validator = context.HttpContext.RequestServices.GetRequiredService<IUserSessionValidator>();
+                        var isValid = await validator.IsSessionValidAsync(userId, stamp, context.HttpContext.RequestAborted);
+                        if (!isValid)
+                        {
+                            context.Fail("Session has been revoked or account is inactive.");
+                        }
+                    },
                     OnChallenge = async context =>
                     {
                         context.HandleResponse();
@@ -103,6 +144,60 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
+    public static IServiceCollection AddForwardedHeadersConfiguration(this IServiceCollection services, IConfiguration config)
+    {
+        services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+
+            var knownProxies = config.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+            var knownNetworks = config.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>();
+
+            var configuredAny = false;
+            if (knownProxies is { Length: > 0 })
+            {
+                foreach (var proxy in knownProxies)
+                {
+                    if (IPAddress.TryParse(proxy, out var ip))
+                    {
+                        options.KnownProxies.Add(ip);
+                        configuredAny = true;
+                    }
+                }
+            }
+
+            if (knownNetworks is { Length: > 0 })
+            {
+                foreach (var cidr in knownNetworks)
+                {
+                    var parts = cidr.Split('/', StringSplitOptions.TrimEntries);
+                    if (parts.Length == 2 &&
+                        IPAddress.TryParse(parts[0], out var prefix) &&
+                        int.TryParse(parts[1], out var prefixLen))
+                    {
+                        options.KnownIPNetworks.Add(new System.Net.IPNetwork(prefix, prefixLen));
+                        configuredAny = true;
+                    }
+                }
+            }
+
+            // On Render (ASPNETCORE_FORWARDEDHEADERS_ENABLED=true), the single edge proxy
+            // connects from a dynamic internal network rather than loopback. Trust only that
+            // immediate hop (ForwardLimit = 1) when no explicit proxy CIDR list is provided.
+            var trustEdgeProxy = !configuredAny &&
+                                 (config.GetValue<bool>("ASPNETCORE_FORWARDEDHEADERS_ENABLED") ||
+                                  config.GetValue<bool>("ForwardedHeaders:TrustEdgeProxy"));
+            if (trustEdgeProxy)
+            {
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
+            }
+        });
+
+        return services;
+    }
+
     public static IServiceCollection AddAssessmentOptions(this IServiceCollection services, IConfiguration config)
     {
         services.AddOptions<AssessmentOptions>()
@@ -113,11 +208,16 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddRunnerOptions(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddRunnerOptions(
+        this IServiceCollection services,
+        IConfiguration config,
+        IHostEnvironment env)
     {
         services.AddOptions<RunnerOptions>()
             .Bind(config.GetSection(RunnerOptions.SectionName))
             .ValidateDataAnnotations()
+            .Validate(opts => ValidateOutboundServiceOptions(opts.BaseUrl, opts.InternalKey, env),
+                "In non-Development environments, Runner:BaseUrl must use https:// (or loopback) and Runner:InternalKey must be at least 32 characters when Runner:BaseUrl is set.")
             .ValidateOnStart();
 
         return services;
@@ -133,15 +233,20 @@ public static class ServiceCollectionExtensions
                 client.BaseAddress = new Uri(opts.BaseUrl);
             }
 
-            if (!string.IsNullOrWhiteSpace(opts.InternalKey))
-            {
-                client.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Key", opts.InternalKey);
-            }
-
+            client.MaxResponseContentBufferSize = MaxOutboundResponseBufferBytes;
             // Per-attempt and total deadlines are enforced by the resilience pipeline below.
             client.Timeout = Timeout.InfiniteTimeSpan;
         })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            // Never follow 3xx redirects automatically: SocketsHttpHandler does not strip custom
+            // headers like X-Internal-Key across hosts.
+            AllowAutoRedirect = false
+        })
         .AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+        .AddHttpMessageHandler(sp => new InternalKeyDelegatingHandler<RunnerOptions>(
+            sp.GetRequiredService<IOptionsMonitor<RunnerOptions>>(),
+            o => o.InternalKey))
         .AddResilienceHandler("runner-resilience", (pipeline, context) =>
         {
             var opts = context.ServiceProvider.GetRequiredService<IOptions<RunnerOptions>>().Value;
@@ -162,15 +267,18 @@ public static class ServiceCollectionExtensions
                 client.BaseAddress = new Uri(opts.BaseUrl);
             }
 
-            if (!string.IsNullOrWhiteSpace(opts.InternalKey))
-            {
-                client.DefaultRequestHeaders.TryAddWithoutValidation("X-Internal-Key", opts.InternalKey);
-            }
-
+            client.MaxResponseContentBufferSize = MaxOutboundResponseBufferBytes;
             // Per-attempt and total deadlines are enforced by the resilience pipeline below.
             client.Timeout = Timeout.InfiniteTimeSpan;
         })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false
+        })
         .AddHttpMessageHandler<CorrelationIdDelegatingHandler>()
+        .AddHttpMessageHandler(sp => new InternalKeyDelegatingHandler<AiServiceOptions>(
+            sp.GetRequiredService<IOptionsMonitor<AiServiceOptions>>(),
+            o => o.InternalKey))
         .AddResilienceHandler("ai-resilience", (pipeline, context) =>
         {
             var opts = context.ServiceProvider.GetRequiredService<IOptions<AiServiceOptions>>().Value;
@@ -186,6 +294,33 @@ public static class ServiceCollectionExtensions
         });
 
         return services;
+    }
+
+    private static bool ValidateOutboundServiceOptions(string? baseUrl, string? internalKey, IHostEnvironment env)
+    {
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            return true;
+        }
+
+        if (!Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        if (env.IsDevelopment() || env.IsEnvironment("Testing"))
+        {
+            return true;
+        }
+
+        if (uri.Scheme != Uri.UriSchemeHttps && !uri.IsLoopback)
+        {
+            return false;
+        }
+
+        return !string.IsNullOrWhiteSpace(internalKey) && internalKey.Trim().Length >= MinInternalSecretLength;
     }
 
     private static void ConfigureBoundedHttpResilience(
@@ -282,11 +417,16 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddAiServiceOptions(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddAiServiceOptions(
+        this IServiceCollection services,
+        IConfiguration config,
+        IHostEnvironment env)
     {
         services.AddOptions<AiServiceOptions>()
             .Bind(config.GetSection(AiServiceOptions.SectionName))
             .ValidateDataAnnotations()
+            .Validate(opts => ValidateOutboundServiceOptions(opts.BaseUrl, opts.InternalKey, env),
+                "In non-Development environments, AiService:BaseUrl must use https:// (or loopback) and AiService:InternalKey must be at least 32 characters when AiService:BaseUrl is set.")
             .ValidateOnStart();
 
         return services;
@@ -333,17 +473,37 @@ public static class ServiceCollectionExtensions
         return services;
     }
 
-    public static IServiceCollection AddCorsPolicies(this IServiceCollection services, IConfiguration config)
+    public static IServiceCollection AddCorsPolicies(
+        this IServiceCollection services,
+        IConfiguration config,
+        IHostEnvironment env)
     {
+        var configured = config.GetSection("Cors:AllowedOrigins").Get<string[]>()
+                         ?? ["https://codebac.vercel.app"];
+
+        var origins = new HashSet<string>(
+            configured.Where(o => !string.IsNullOrWhiteSpace(o)).Select(o => o.Trim().TrimEnd('/')),
+            StringComparer.OrdinalIgnoreCase);
+
+        if (env.IsDevelopment())
+        {
+            origins.Add("http://localhost:3000");
+            origins.Add("http://localhost:5173");
+        }
+
         services.AddCors(options =>
         {
             options.AddPolicy("VercelPolicy", policy =>
             {
-                policy.WithOrigins(
-                        config.GetSection("Cors:AllowedOrigins").Get<string[]>()
-                        ?? ["https://codebac.vercel.app"])
-                    .AllowAnyHeader()
-                    .AllowAnyMethod()
+                policy.WithOrigins(origins.ToArray())
+                    .WithHeaders(
+                        "Authorization",
+                        "Content-Type",
+                        "Accept",
+                        "X-Correlation-Id",
+                        "Idempotency-Key",
+                        "X-Requested-With")
+                    .WithMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
                     .AllowCredentials();
             });
         });
@@ -377,6 +537,27 @@ public static class ServiceCollectionExtensions
                     extensions: new Dictionary<string, object?> { ["retryAfterSeconds"] = retryAfterSeconds },
                     ct: ct));
             };
+
+            // Baseline global limiter per authenticated user or client IP.
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            {
+                if (context.Request.Path.Equals("/health", StringComparison.OrdinalIgnoreCase))
+                {
+                    return RateLimitPartition.GetNoLimiter("health");
+                }
+
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+                var key = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                          ?? context.Connection.RemoteIpAddress?.ToString()
+                          ?? "anonymous";
+
+                return RateLimitPartition.GetFixedWindowLimiter($"global:{key}", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = rateOptions.GlobalPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.GlobalWindowSeconds),
+                    QueueLimit = 0
+                });
+            });
 
             // LLM-backed AI endpoints (POST /api/v1/ai/tutor and POST /api/v1/admin/ai/generate-questions): role- and user-partitioned limits.
             options.AddPolicy("ai", context =>
@@ -431,7 +612,7 @@ public static class ServiceCollectionExtensions
                 });
             });
 
-            // Credential-stuffing protection on password endpoints: 10/min per IP.
+            // Credential-stuffing protection on password/reset/verify endpoints: 10/min per IP.
             options.AddPolicy("auth-ip", context =>
             {
                 var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
@@ -441,6 +622,21 @@ public static class ServiceCollectionExtensions
                 {
                     PermitLimit = rateOptions.AuthIpPermitLimit,
                     Window = TimeSpan.FromSeconds(rateOptions.AuthIpWindowSeconds),
+                    QueueLimit = 0
+                });
+            });
+
+            // Anti account-spam on registration endpoints: 10 per 10 min per IP.
+            options.AddPolicy("auth-register", context =>
+            {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+                var key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+                return RateLimitPartition.GetSlidingWindowLimiter($"reg:{key}", _ => new SlidingWindowRateLimiterOptions
+                {
+                    PermitLimit = rateOptions.AuthRegisterPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.AuthRegisterWindowSeconds),
+                    SegmentsPerWindow = 10,
                     QueueLimit = 0
                 });
             });
@@ -459,9 +655,54 @@ public static class ServiceCollectionExtensions
                     QueueLimit = 0
                 });
             });
+
+            // Authenticated password change protection: 5 per 10 min per user.
+            options.AddPolicy("auth-change-password", context =>
+            {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+                var key = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                          ?? context.Connection.RemoteIpAddress?.ToString()
+                          ?? "anonymous";
+
+                return RateLimitPartition.GetFixedWindowLimiter($"chpwd:{key}", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = rateOptions.AuthResendPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.AuthResendWindowSeconds),
+                    QueueLimit = 0
+                });
+            });
+
+            // Refresh / logout session management: 30/min per IP.
+            options.AddPolicy("auth-session", context =>
+            {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+                var key = context.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+                return RateLimitPartition.GetFixedWindowLimiter($"sess:{key}", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = rateOptions.AuthSessionPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.AuthSessionWindowSeconds),
+                    QueueLimit = 0
+                });
+            });
+
+            // Multi-table ILIKE search, glossary, and leaderboard aggregations: 60/min per user/IP.
+            options.AddPolicy("read-heavy", context =>
+            {
+                var rateOptions = context.RequestServices.GetRequiredService<IOptions<RateLimitingOptions>>().Value;
+                var key = context.User?.FindFirstValue(ClaimTypes.NameIdentifier)
+                          ?? context.Connection.RemoteIpAddress?.ToString()
+                          ?? "anonymous";
+
+                return RateLimitPartition.GetFixedWindowLimiter($"read:{key}", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = rateOptions.ReadHeavyPermitLimit,
+                    Window = TimeSpan.FromSeconds(rateOptions.ReadHeavyWindowSeconds),
+                    QueueLimit = 0
+                });
+            });
         });
 
         return services;
     }
 }
-

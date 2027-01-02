@@ -24,7 +24,7 @@ public static class CodeBacJsonOptions
     public static void Configure(JsonSerializerOptions options)
     {
         options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-        options.Converters.Add(new JsonStringEnumConverter());
+        options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
         options.Converters.Add(new UtcDateTimeJsonConverter());
         options.Converters.Add(new UtcDateTimeOffsetJsonConverter());
     }

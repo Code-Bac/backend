@@ -4,15 +4,15 @@ namespace CodeBac.Application.DTOs.Auth;
 
 public record StudentRegisterDto
 {
-    [Required]
+    [Required, MaxLength(100)]
     public string FullName { get; init; } = string.Empty;
 
-    [Required, EmailAddress]
+    [Required, EmailAddress, MaxLength(256)]
     public string Email { get; init; } = string.Empty;
 
-    [Required]
+    [Required, MaxLength(128)]
     public string Password { get; init; } = string.Empty;
 
-    [Required]
+    [Required, MaxLength(128)]
     public string ConfirmPassword { get; init; } = string.Empty;
 }

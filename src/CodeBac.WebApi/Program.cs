@@ -11,6 +11,7 @@ using CodeBac.Infrastructure.Persistence.Seeders;
 using CodeBac.Infrastructure.Services;
 using CodeBac.WebApi.Extensions;
 using CodeBac.WebApi.Middleware;
+using CodeBac.WebApi.Support;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -20,6 +21,12 @@ Log.Logger = new LoggerConfiguration()
     .CreateLogger();
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.AddServerHeader = false;
+    options.Limits.MaxRequestBodySize = 512 * 1024; // 512 KB global ceiling
+});
 
 if (builder.Environment.IsDevelopment())
 {
@@ -60,9 +67,15 @@ builder.Services.AddDbContext<CodeBacDbContext>(options =>
 
 // ── Identity + JWT ─────────────────────────────────────────────────
 builder.Services.AddIdentityServices(builder.Configuration);
+builder.Services.AddForwardedHeadersConfiguration(builder.Configuration);
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = true;
+});
 
 // ── CORS ───────────────────────────────────────────────────────────
-builder.Services.AddCorsPolicies(builder.Configuration);
+builder.Services.AddCorsPolicies(builder.Configuration, builder.Environment);
 
 // ── Rate Limiting ──────────────────────────────────────────────────
 builder.Services.AddRateLimitingPolicies(builder.Configuration);
@@ -70,9 +83,9 @@ builder.Services.AddRateLimitingPolicies(builder.Configuration);
 // ── Application Layer ──────────────────────────────────────────────
 builder.Services.AddApplication();
 builder.Services.AddAssessmentOptions(builder.Configuration);
-builder.Services.AddRunnerOptions(builder.Configuration);
+builder.Services.AddRunnerOptions(builder.Configuration, builder.Environment);
 builder.Services.AddIdempotencyOptions(builder.Configuration);
-builder.Services.AddAiServiceOptions(builder.Configuration);
+builder.Services.AddAiServiceOptions(builder.Configuration, builder.Environment);
 builder.Services.AddParentLinkingOptions(builder.Configuration);
 builder.Services.AddContentManagement();
 
@@ -102,7 +115,11 @@ builder.Services.AddHostedService<AiFeedbackWorker>();
 builder.Services.AddHostedService<AttemptExpirationWorker>();
 builder.Services.AddHostedService<IdempotencyCleanupWorker>();
 
-builder.Services.AddControllers()
+builder.Services.AddScoped<FluentValidationActionFilter>();
+builder.Services.AddControllers(options =>
+    {
+        options.Filters.AddService<FluentValidationActionFilter>();
+    })
     .AddJsonOptions(options =>
     {
         CodeBacJsonOptions.Configure(options.JsonSerializerOptions);
@@ -183,6 +200,9 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+
+// Forwarded headers must run first so RemoteIpAddress and Request.Scheme reflect the edge proxy.
+app.UseForwardedHeaders();
 
 // Correlation ID must wrap Serilog request logging, CORS preflight, and downstream middleware
 // so every response and log line carries X-Correlation-Id.
