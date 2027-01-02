@@ -99,6 +99,7 @@ $prevSummary = $env:SUMMARY_SERVICE_URL
 $prevQgen = $env:QGEN_SERVICE_URL
 $prevQgenEnvFile = $env:QGEN_LLM_ENV_FILE
 $prevKey = $env:AI_GATEWAY_INTERNAL_KEY
+$prevAllowNoAuth = $env:ALLOW_INSECURE_NO_AUTH
 
 try {
     foreach ($svc in $services) {
@@ -114,9 +115,11 @@ try {
                 $env:QGEN_LLM_ENV_FILE = $prevQgenEnvFile
             }
             $env:AI_GATEWAY_INTERNAL_KEY = $InternalKey
+            $env:ALLOW_INSECURE_NO_AUTH = if ([string]::IsNullOrWhiteSpace($InternalKey)) { '1' } else { '0' }
         } else {
             # Do not leak gateway secrets or fallback env path into upstream AI processes.
             $env:AI_GATEWAY_INTERNAL_KEY = $null
+            $env:ALLOW_INSECURE_NO_AUTH = $null
             $env:QGEN_LLM_ENV_FILE = $null
         }
 
@@ -136,6 +139,7 @@ finally {
     $env:QGEN_SERVICE_URL = $prevQgen
     $env:QGEN_LLM_ENV_FILE = $prevQgenEnvFile
     $env:AI_GATEWAY_INTERNAL_KEY = $prevKey
+    $env:ALLOW_INSECURE_NO_AUTH = $prevAllowNoAuth
 }
 
 Write-Host ''

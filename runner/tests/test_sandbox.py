@@ -25,7 +25,8 @@ from sandbox import MAX_OUTPUT_BYTES, STRICT_MODE, _has_unshare, execute_code  #
 
 @pytest.fixture()
 def client() -> TestClient:
-    runner_main.INTERNAL_KEY = None  # default: auth disabled
+    runner_main.INTERNAL_KEY = None
+    runner_main.ALLOW_UNAUTHENTICATED = True  # explicit dev opt-in for contract tests
     return TestClient(runner_main.app)
 
 
@@ -135,6 +136,7 @@ def test_run_endpoint_stdin_flow(client: TestClient):
 
 def test_internal_key_enforced_when_configured(client: TestClient):
     runner_main.INTERNAL_KEY = "secret-key"
+    runner_main.ALLOW_UNAUTHENTICATED = False
 
     no_key = client.post("/run", json=run_body("print(1)"))
     wrong = client.post("/run", json=run_body("print(1)"),
@@ -145,6 +147,54 @@ def test_internal_key_enforced_when_configured(client: TestClient):
     assert no_key.status_code == 401
     assert wrong.status_code == 401
     assert right.status_code == 200
+
+
+def test_fail_closed_when_internal_key_unset_and_unauth_not_allowed():
+    runner_main.INTERNAL_KEY = None
+    runner_main.ALLOW_UNAUTHENTICATED = False
+    c = TestClient(runner_main.app)
+    resp = c.post("/run", json=run_body("print(1)"))
+    assert resp.status_code == 401
+
+
+def test_openapi_and_docs_disabled(client: TestClient):
+    assert client.get("/openapi.json").status_code == 404
+    assert client.get("/docs").status_code == 404
+    assert client.get("/redoc").status_code == 404
+
+
+def test_oversized_body_rejected_with_413_before_parsing(client: TestClient):
+    huge = "x" * (runner_main.MAX_REQUEST_BODY_BYTES + 1024)
+    resp = client.post("/run", content=huge, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 413
+
+
+def test_unauthenticated_oversized_body_rejected_with_401_first():
+    runner_main.INTERNAL_KEY = "a" * 32
+    runner_main.ALLOW_UNAUTHENTICATED = False
+    c = TestClient(runner_main.app)
+    huge = "x" * (runner_main.MAX_REQUEST_BODY_BYTES + 1024)
+    resp = c.post("/run", content=huge, headers={"Content-Type": "application/json"})
+    assert resp.status_code == 401
+
+
+def test_timeout_zero_rejected_by_validation(client: TestClient):
+    resp = client.post("/run", json=run_body("print(1)", timeoutSeconds=0))
+    assert resp.status_code == 422
+
+
+def test_stderr_sanitizes_sandbox_workdir_path():
+    result = execute_code("raise RuntimeError('boom')", "", 5)
+    assert result.execution_status == "RuntimeError"
+    assert "codebac_run_" not in result.stderr
+    assert "solution.py" in result.stderr
+
+
+def test_health_returns_503_when_strict_prerequisites_unmet(client: TestClient, monkeypatch):
+    monkeypatch.setattr(runner_main, "check_sandbox_readiness", lambda: (False, "unshare_unavailable"))
+    resp = client.get("/health")
+    assert resp.status_code == 503
+    assert resp.json()["status"] == "unhealthy"
 
 
 def test_capacity_rejection_when_semaphore_full(client: TestClient, monkeypatch):

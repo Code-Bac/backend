@@ -389,25 +389,45 @@ def translate_summary_response(raw: dict[str, Any]) -> dict[str, Any]:
 
 # ── Shared Error Mapping ────────────────────────────────────────────────────
 
+SAFE_ERROR_CODES = frozenset({"rate_limit", "timeout", "auth", "connection", "not_configured", "other"})
+SAFE_ERROR_MESSAGES = {
+    "rate_limit": "Upstream AI service rate limit exceeded.",
+    "timeout": "Upstream AI service timed out.",
+    "auth": "Upstream AI service authentication failed.",
+    "connection": "Upstream AI service could not be reached.",
+    "not_configured": "Upstream AI service is not configured.",
+}
+
 
 def extract_upstream_error_detail(response: httpx.Response) -> dict[str, str]:
-    """Preserve structured upstream detail.{code, message} when available."""
+    """Map upstream errors to allowlisted codes and sanitized messages (never echo raw 5xx internals)."""
     try:
         body = response.json()
     except ValueError:
         body = None
 
+    code = "other"
     if isinstance(body, dict):
         detail = body.get("detail")
         if isinstance(detail, dict):
-            code = str(detail.get("code") or "other").strip() or "other"
-            message = str(detail.get("message") or "Upstream AI service returned an error.").strip()
-            return {"code": code, "message": message}
-        if isinstance(detail, str) and detail.strip():
-            return {"code": "other", "message": detail.strip()}
+            raw_code = str(detail.get("code") or "other").strip().lower()
+            if raw_code in SAFE_ERROR_CODES:
+                code = raw_code
+            if response.status_code < 500:
+                raw_msg = str(detail.get("message") or "").strip()
+                if raw_msg:
+                    return {"code": code, "message": raw_msg[:200]}
+        elif isinstance(detail, str) and detail.strip() and response.status_code < 500:
+            return {"code": "other", "message": detail.strip()[:200]}
 
-    return {
-        "code": "other",
-        "message": f"Upstream AI service returned HTTP {response.status_code}.",
-    }
+    if response.status_code == 429:
+        code = "rate_limit"
+    elif response.status_code in (401, 403):
+        code = "auth"
+
+    message = SAFE_ERROR_MESSAGES.get(
+        code,
+        f"Upstream AI service returned HTTP {response.status_code}.",
+    )
+    return {"code": code, "message": message}
 
